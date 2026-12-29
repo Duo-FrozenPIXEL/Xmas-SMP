@@ -48,6 +48,8 @@ final class XmasCommands {
     }
 
     private void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+        // Für alle Spieler: der eigene Kristall und was er kann.
+        dispatcher.register(literal("kristall").executes(this::guide));
         dispatcher.register(literal("xmas")
                 .requires(Permissions.require(AdminService.PERMISSION, AdminService.FALLBACK_OP_LEVEL))
                 .executes(this::help)
@@ -107,6 +109,10 @@ final class XmasCommands {
 
     private int help(CommandContext<CommandSourceStack> ctx) {
         return lines(ctx, AdminService.help());
+    }
+
+    private int guide(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+        return lines(ctx, started().crystalGuide(ctx.getSource().getPlayerOrException().getUUID()));
     }
 
     private int giveCrystal(CommandContext<CommandSourceStack> ctx, int tier, String stage) throws CommandSyntaxException {

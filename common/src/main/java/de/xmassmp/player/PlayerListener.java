@@ -58,6 +58,11 @@ public interface PlayerListener {
     default void onDamaged(PlayerHandle victim, PlayerHandle attacker) {
     }
 
+    /** Wie {@link #onDamaged(PlayerHandle, PlayerHandle)}, zusätzlich mit den verlorenen Schadenspunkten. */
+    default void onDamaged(PlayerHandle victim, PlayerHandle attacker, double points) {
+        onDamaged(victim, attacker);
+    }
+
     /**
      * Rechtsklick mit einem Vanilla-Item ohne Xmas-Markierungen, das der Adapter meldet (derzeit nur
      * {@code minecraft:glass_bottle} beim Schleichen). Der Client wiederholt das etwa alle 4 Ticks,

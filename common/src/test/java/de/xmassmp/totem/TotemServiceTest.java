@@ -198,6 +198,43 @@ class TotemServiceTest {
     }
 
     @Test
+    void crossingTheBorderIsNoticedImmediately() {
+        place(steve);
+        ticks(5);
+        steve.position = FAR_AWAY;
+        ticks(1);
+        assertTrue(steve.actionBar.stream().anyMatch(m -> m.contains("aus dem Kreis")), "schon in der Beitrittszeit: " + steve.actionBar);
+        steve.position = new Vec3(0, 64, 0);
+        ticks(JOIN_TICKS + 3);
+        steve.position = FAR_AWAY;
+        ticks(1);
+        assertTrue(steve.titles.stream().anyMatch(t -> t.contains("Ausgeschieden")), steve.titles.toString());
+    }
+
+    @Test
+    void hudWarnsNearTheBorder() {
+        place(steve);
+        ticks(20);
+        assertFalse(steve.lastActionBar().contains("Rand"), steve.lastActionBar());
+        steve.position = new Vec3(3.5 + 14, 64, 3.5);
+        ticks(10);
+        assertTrue(steve.lastActionBar().contains("⚠ Rand!"), steve.lastActionBar());
+    }
+
+    @Test
+    void countdownRunsFromTenWithinTwentySeconds() {
+        place(steve);
+        ticks(20);
+        core.totem().onMiningProgress(notch, TestPlatform.WORLD, POS, 0);
+        ticks(10);
+        assertTrue(steve.lastActionBar().contains("⚠ Totem 10"), steve.lastActionBar());
+        ticks(20 * 20 - 30);
+        assertTrue(steve.lastActionBar().contains("⚠ Totem 1"), steve.lastActionBar());
+        assertTrue(steve.titles.stream().anyMatch(t -> t.contains("Tresor-Show")), steve.titles.toString());
+        assertTrue(steve.titles.stream().anyMatch(t -> t.contains("TROMMELWIRBEL")), steve.titles.toString());
+    }
+
+    @Test
     void deathEliminates() {
         place(steve);
         ticks(100);
@@ -243,7 +280,12 @@ class TotemServiceTest {
         ticks(10);
         assertTrue(steve.lastActionBar().contains("§c⚠ Totem"), steve.lastActionBar());
 
+        ticks(40);
+        // So meldet es Minecraft: erst „Fortschritt weg“, dann „Block zerstört“.
+        core.totem().onMiningProgress(notch, TestPlatform.WORLD, POS, -1);
         core.totem().onDestroyed(notch, TestPlatform.WORLD, POS);
+        ticks(2);
+        assertTrue(steve.titles.stream().noneMatch(t -> t.contains("Abgebrochen")), steve.titles.toString());
         assertFalse(core.totem().isActive());
         assertTrue(platform.totems.isEmpty());
         assertTrue(got(alex, "Notch") && got(alex, "zerstört"), alex.messages.toString());
@@ -259,10 +301,13 @@ class TotemServiceTest {
         place(steve);
         ticks(20);
         core.totem().onMiningProgress(notch, TestPlatform.WORLD, POS, 3);
+        ticks(40);
         assertTrue(core.totem().onMiningProgress(notch, TestPlatform.WORLD, POS, -1));
+        ticks(1);
+        assertTrue(steve.titles.stream().anyMatch(t -> t.contains("Abgebrochen")), steve.titles.toString());
         ticks(DURATION_TICKS);
         assertEquals(5, energy(steve));
-        assertEquals(10 * 20, core.totem().breakTicks(), "breakSeconds = 10, unabhängig vom Werkzeug");
+        assertEquals(20 * 20, core.totem().breakTicks(), "breakSeconds + suspenseSeconds, unabhängig vom Werkzeug");
     }
 
     @Test

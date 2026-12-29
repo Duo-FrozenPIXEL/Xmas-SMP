@@ -6,6 +6,7 @@ import de.xmassmp.bottle.BottleService;
 import de.xmassmp.item.CustomItem;
 import de.xmassmp.item.ItemCatalog;
 import de.xmassmp.item.ItemSpec;
+import de.xmassmp.platform.LivingHandle;
 import de.xmassmp.util.BlockPos;
 import eu.pb4.polymer.core.api.block.PolymerBlockUtils;
 import eu.pb4.polymer.resourcepack.api.PolymerResourcePackUtils;
@@ -25,11 +26,19 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CocoaBlock;
+import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.block.NetherWartBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -148,8 +157,21 @@ public final class XmasSmpFabric implements ModInitializer {
             XmasCore instance = core;
             if (instance != null && entity instanceof ServerPlayer victim && damageTaken > 0) {
                 ServerPlayer attacker = source.getEntity() instanceof ServerPlayer p ? p : null;
-                instance.onPlayerDamaged(platform.handle(victim), attacker == null ? null : platform.handle(attacker));
+                instance.onPlayerDamaged(platform.handle(victim), attacker == null ? null : platform.handle(attacker), damageTaken);
             }
+            // Nur echte Schläge zählen als Nahkampf, nicht der Schaden der Kräfte selbst.
+            if (instance != null && source.getDirectEntity() instanceof ServerPlayer attacker && attacker != entity
+                    && !source.is(FabricLiving.CRYSTAL_DAMAGE)) {
+                instance.onMeleeHit(platform.handle(attacker), new FabricLiving(entity));
+            }
+        });
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> {
+            XmasCore instance = core;
+            if (instance == null || !(entity instanceof ServerPlayer victim)) {
+                return true;
+            }
+            LivingHandle attacker = source.getEntity() instanceof LivingEntity living ? new FabricLiving(living) : null;
+            return instance.allowDamage(platform.handle(victim), attacker, source.is(DamageTypeTags.IS_FALL));
         });
     }
 
@@ -224,11 +246,45 @@ public final class XmasSmpFabric implements ModInitializer {
         });
         PlayerBlockBreakEvents.AFTER.register((level, player, pos, state, blockEntity) -> {
             XmasCore instance = core;
+            if (instance != null && player instanceof ServerPlayer miner && !miner.isCreative()
+                    && instance.onBlockBroken(platform.handle(miner), McIds.id(state.getBlock()),
+                            FabricPlatform.vec(pos.getBottomCenter()), isMatureCrop(state))) {
+                Block.dropResources(state, level, pos, blockEntity, miner, miner.getMainHandItem());
+            }
             if (instance != null && state.is(XmasRegistry.totem) && player instanceof ServerPlayer serverPlayer) {
                 instance.totem().onDestroyed(platform.handle(serverPlayer), FabricPlatform.worldRef(level),
                         new BlockPos(pos.getX(), pos.getY(), pos.getZ()));
             }
         });
+    }
+
+    private static boolean isMatureCrop(BlockState state) {
+        if (state.getBlock() instanceof CropBlock crop) {
+            return crop.isMaxAge(state);
+        }
+        return state.is(Blocks.NETHER_WART) && state.getValue(NetherWartBlock.AGE) == NetherWartBlock.MAX_AGE
+                || state.is(Blocks.COCOA) && state.getValue(CocoaBlock.AGE) == CocoaBlock.MAX_AGE;
+    }
+
+    /**
+     * Aufruf aus {@code ServerGamePacketListenerImplMixin}, wenn ein Client losfliegen will. In
+     * Survival geht das nur mit der Erlaubnis aus {@link FabricCombatHost#setAirJump} – statt zu
+     * fliegen gibt es dann den Doppelsprung.
+     *
+     * @return {@code true}, wenn das Paket abgefangen wurde
+     */
+    public static boolean onToggleFlight(ServerPlayer player) {
+        XmasCore instance = core;
+        FabricPlatform adapter = platform;
+        if (instance == null || adapter == null || !adapter.server().isSameThread() || player.isCreative()
+                || player.isSpectator() || !player.getAbilities().mayfly
+                || !instance.canAirJump(player.getUUID())) {
+            return false;
+        }
+        instance.onAirJump(adapter.handle(player));
+        player.getAbilities().flying = false;
+        player.onUpdateAbilities();
+        return true;
     }
 
     /**

@@ -33,6 +33,29 @@ class ConfigManagerTest {
         assertEquals("Europe/Berlin", cfg.events.timezone);
         assertEquals(5, cfg.crystals.size());
         assertTrue(cfg.crystal("fire").enabled);
+        assertEquals(20, cfg.totem.breakSeconds + cfg.totem.suspenseSeconds);
+        assertEquals(26, defaults.abilities.size(), "25 Kräfte und common");
+        assertEquals(defaults.abilities, cfg.abilities, "Vorlage dokumentiert genau die Standardwerte");
+    }
+
+    @Test
+    void abilityValuesAreMergedAndValidated() throws IOException {
+        Files.writeString(dir.resolve(ConfigManager.FILE_NAME), """
+                { "abilities": {
+                    "fire.meteor": { "cooldownSeconds": 55, "radius": -3 },
+                    "wind.gust": { "enabled": false }
+                } }
+                """);
+        ConfigManager manager = new ConfigManager(dir);
+        ConfigManager.LoadResult result = manager.load();
+        assertTrue(result.success());
+        XmasConfig cfg = manager.get();
+        assertEquals(55, cfg.number("fire.meteor", "cooldownSeconds"));
+        assertEquals(4, cfg.number("fire.meteor", "radius"), "ungültig → Standard");
+        assertTrue(result.messages().stream().anyMatch(m -> m.contains("fire.meteor")), result.messages().toString());
+        assertEquals(3, cfg.number("fire.meteor", "centerDamageHearts"), "nicht angegeben → Standard");
+        assertTrue(cfg.abilityEnabled("fire.meteor"));
+        assertFalse(cfg.abilityEnabled("wind.gust"));
     }
 
     @Test

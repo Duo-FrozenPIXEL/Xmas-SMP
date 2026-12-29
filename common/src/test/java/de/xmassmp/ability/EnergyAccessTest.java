@@ -72,6 +72,7 @@ class EnergyAccessTest {
     void setUp() {
         platform = new TestPlatform(dir);
         core = new XmasCore(platform, clock);
+        core.abilities().clear();
         core.abilities().register(ability("fire.primary", 1, 1));
         core.abilities().register(ability("fire.secondary", 2, 1));
         core.abilities().register(ability("fire.ultimate", 3, 2));

@@ -7,6 +7,8 @@ import de.xmassmp.util.Vec3;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import java.util.random.RandomGenerator;
@@ -150,14 +152,23 @@ public final class EffectEngine {
     }
 
     DisplayHandle spawnDisplay(Running owner, WorldRef world, Vec3 position, DisplaySpec spec) {
+        return track(owner, spec.id(), () -> sink.spawnDisplay(world, position, spec));
+    }
+
+    DisplayHandle spawnHitbox(Running owner, WorldRef world, Vec3 position, double width, double height,
+                              Consumer<UUID> onHit) {
+        return track(owner, "Hitbox", () -> sink.spawnHitbox(world, position, width, height, onHit));
+    }
+
+    private DisplayHandle track(Running owner, String what, Supplier<DisplayHandle> spawn) {
         if (displays.size() >= displayLimit.getAsInt()) {
             return DisplayHandle.none();
         }
         DisplayHandle handle;
         try {
-            handle = sink.spawnDisplay(world, position, spec);
+            handle = spawn.get();
         } catch (RuntimeException e) {
-            logger.error("Display " + spec.id() + " konnte nicht gespawnt werden", e);
+            logger.error("Display " + what + " konnte nicht gespawnt werden", e);
             return DisplayHandle.none();
         }
         TrackedDisplay tracked = new TrackedDisplay(handle);
@@ -212,6 +223,13 @@ public final class EffectEngine {
         public void transform(DisplayTransform transform, int ticks) {
             if (!removed) {
                 delegate.transform(transform, Math.max(0, ticks));
+            }
+        }
+
+        @Override
+        public void text(String legacyText) {
+            if (!removed) {
+                delegate.text(legacyText);
             }
         }
 

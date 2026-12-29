@@ -4,7 +4,6 @@ import de.xmassmp.ability.AbilityControls;
 import de.xmassmp.ability.AbilityRegistry;
 import de.xmassmp.ability.AbilityService;
 import de.xmassmp.ability.PassiveService;
-import de.xmassmp.ability.PlaceholderAbility;
 import de.xmassmp.admin.AdminGui;
 import de.xmassmp.admin.AdminService;
 import de.xmassmp.admin.AuditLog;
@@ -26,13 +25,20 @@ import de.xmassmp.hud.HudService;
 import de.xmassmp.item.CustomItem;
 import de.xmassmp.item.ItemCatalog;
 import de.xmassmp.item.ItemSpec;
+import de.xmassmp.platform.LivingHandle;
 import de.xmassmp.platform.Platform;
 import de.xmassmp.platform.PlayerHandle;
 import de.xmassmp.platform.XmasLogger;
 import de.xmassmp.player.PlayerDataStore;
 import de.xmassmp.player.PlayerListener;
+import de.xmassmp.power.CrystalGuide;
+import de.xmassmp.power.Passives;
+import de.xmassmp.power.PowerRuntime;
+import de.xmassmp.power.Powers;
+import de.xmassmp.power.TierAura;
 import de.xmassmp.recipe.RecipeService;
 import de.xmassmp.totem.TotemService;
+import de.xmassmp.util.Vec3;
 
 import java.time.Clock;
 import java.time.ZoneId;
@@ -44,6 +50,7 @@ import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -84,6 +91,9 @@ public final class XmasCore {
     private final TotemService totem;
     private final PassiveService passives;
     private final AbilityControls controls;
+    private final PowerRuntime powers;
+    private final Passives passivePowers;
+    private final TierAura tierAura;
     private final List<PlayerListener> playerListeners = new CopyOnWriteArrayList<>();
     private final Set<String> failing = new HashSet<>();
     private long ticks;
@@ -99,8 +109,6 @@ public final class XmasCore {
         this.config = new ConfigManager(platform.configDirectory());
         this.crystals = CrystalRegistry.withDefaults();
         this.abilities = new AbilityRegistry();
-        // Bis die echten Kräfte freigegeben sind: nur Partikel (docs/kraefte-entwurf.md).
-        PlaceholderAbility.registerAll(abilities, crystals.all());
         this.eventActions = EventActionRegistry.withDefaults();
         this.players = new PlayerDataStore(platform.dataDirectory(), () -> config.get().energy.start,
                 () -> config.get().energy.min, () -> config.get().energy.max, logger);
@@ -137,6 +145,13 @@ public final class XmasCore {
                 energy::strength);
         this.controls = new AbilityControls(crystals, abilities, abilityService, players, config::get, hud,
                 clock::millis);
+        this.powers = new PowerRuntime(platform, effects, hud, config::get, players, clock::millis);
+        this.passivePowers = new Passives(powers, passives, new Random());
+        this.tierAura = new TierAura(powers, crystals, players);
+        Powers.registerAll(abilities, powers, passivePowers);
+        abilityService.setRejectionHandler(hud::flash);
+        controls.setRecastHandler(powers::tryRecast);
+        hud.setRecastIndicator(powers::canRecast);
         admin.setItemFactory(this::adminItem);
         admin.setEnergyLedger(ledger);
         adminGui.setTotemControls(totem::status, actor -> {
@@ -154,6 +169,8 @@ public final class XmasCore {
         addPlayerListener(upgrader);
         addPlayerListener(trader);
         addPlayerListener(totem);
+        addPlayerListener(powers);
+        addPlayerListener(passives);
     }
 
     private ItemSpec adminItem(CustomItem item, String actor) {
@@ -202,6 +219,10 @@ public final class XmasCore {
             return;
         }
         guarded("Effekte", effects::tick);
+        guarded("Kräfte", () -> {
+            powers.tick(ticks);
+            tierAura.tick(ticks);
+        });
         guarded("Kristall-Items", () -> crystalService.tick(ticks));
         guarded("HUD", () -> hud.tick(ticks));
         guarded("Energy Bottles", () -> bottles.tick(ticks));
@@ -258,10 +279,72 @@ public final class XmasCore {
         dispatch("Respawn", l -> l.onRespawn(player));
     }
 
-    /** @param attacker verursachender Spieler oder {@code null} */
-    public void onPlayerDamaged(PlayerHandle victim, PlayerHandle attacker) {
+    /**
+     * @param attacker verursachender Spieler oder {@code null}
+     * @param points   tatsächlich erlittene Schadenspunkte (2 = ein Herz)
+     */
+    public void onPlayerDamaged(PlayerHandle victim, PlayerHandle attacker, double points) {
         PlayerHandle realAttacker = attacker != null && attacker.uuid().equals(victim.uuid()) ? null : attacker;
-        dispatch("Schaden", l -> l.onDamaged(victim, realAttacker));
+        dispatch("Schaden", l -> l.onDamaged(victim, realAttacker, points));
+    }
+
+    /** Nahkampftreffer mit der Waffe (nicht durch Kristall-Kräfte). */
+    public void onMeleeHit(PlayerHandle attacker, LivingHandle target) {
+        react("Nahkampftreffer", () -> {
+            passivePowers.onMeleeHit(attacker, target);
+            powers.onMeleeHit(attacker, target);
+            return true;
+        });
+    }
+
+    /**
+     * Vor jedem Schaden an einem Spieler.
+     *
+     * @param attacker verursachendes Lebewesen oder {@code null}
+     * @param fall     Fallschaden
+     * @return {@code false}, um den Schaden zu verhindern
+     */
+    public boolean allowDamage(PlayerHandle victim, LivingHandle attacker, boolean fall) {
+        return !react("Schadensprüfung", () -> fall && passivePowers.ignoresFall(victim)
+                || !powers.allowDamage(victim, attacker, fall));
+    }
+
+    /**
+     * Ein Spieler hat einen Block abgebaut.
+     *
+     * @param matureCrop ausgewachsene Feldfrucht
+     * @return {@code true}, wenn der Block seine Beute ein zweites Mal fallen lassen soll
+     */
+    public boolean onBlockBroken(PlayerHandle player, String blockId, Vec3 position, boolean matureCrop) {
+        return react("Block-Abbau", () -> passivePowers.onBlockBroken(player, blockId, position, matureCrop));
+    }
+
+    /** Leertaste in der Luft, siehe {@code CombatHost.setAirJump}. */
+    public boolean onAirJump(PlayerHandle player) {
+        return react("Doppelsprung", () -> passivePowers.onAirJump(player));
+    }
+
+    /** Hat dieser Spieler die Doppelsprung-Passive? */
+    public boolean canAirJump(UUID uuid) {
+        return config.get().general.enabled && passives.isActive(uuid, "wind.double_jump");
+    }
+
+    /** Zeilen für {@code /kristall}. */
+    public List<String> crystalGuide(UUID uuid) {
+        return CrystalGuide.lines(crystals, abilities, players.get(uuid), config.get());
+    }
+
+    /** Bei abgeschaltetem Plugin oder einem Fehler gilt {@code false} = Vanilla-Verhalten. */
+    private boolean react(String event, BooleanSupplier reaction) {
+        if (!config.get().general.enabled) {
+            return false;
+        }
+        try {
+            return reaction.getAsBoolean();
+        } catch (RuntimeException e) {
+            logger.error("Fehler beim Verarbeiten von " + event, e);
+            return false;
+        }
     }
 
     /** @return {@code true}, wenn der Adapter das Vanilla-Verhalten unterdrücken soll */
@@ -335,6 +418,7 @@ public final class XmasCore {
 
     public void shutdown() {
         totem.save();
+        powers.shutdown();
         effects.cancelAll();
         events.shutdown();
         players.saveAndUnloadAll();
@@ -375,6 +459,10 @@ public final class XmasCore {
 
     public AbilityService abilityService() {
         return abilityService;
+    }
+
+    public PowerRuntime powers() {
+        return powers;
     }
 
     public AuditLog audit() {

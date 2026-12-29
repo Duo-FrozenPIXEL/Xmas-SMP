@@ -4,6 +4,8 @@ import de.xmassmp.crystal.Crystal;
 import de.xmassmp.crystal.CrystalModels;
 import de.xmassmp.crystal.PristineStage;
 import de.xmassmp.energy.EnergyLevel;
+import de.xmassmp.power.CrystalGuide;
+import de.xmassmp.power.PowerInfo;
 import de.xmassmp.text.LocalizedText;
 
 import java.util.ArrayList;
@@ -25,6 +27,9 @@ public final class ItemCatalog {
     public static final String DATA_GLINT = "glint";
     /** UUID des Besitzers. Nur gebundene Kristalle haben sie; nur diese gleicht der Kern ab. */
     public static final String DATA_OWNER = "owner";
+
+    /** Erhöhen, wenn sich die Lore gebundener Kristalle ändert: Vorhandene Items werden dann erneuert. */
+    private static final String LORE_VERSION = "2";
 
     private ItemCatalog() {
     }
@@ -73,6 +78,7 @@ public final class ItemCatalog {
                         .withArgs(LocalizedText.literal(energy + "/" + maxEnergy).withColor(accent),
                                 EnergyLevel.name(energy))
                         .withColor('7')));
+        lore.addAll(powerLore(crystal, tier));
         if (soulbound) {
             lore.add(LocalizedText.of("lore.xmassmp.soulbound", "Seelengebunden").withColor('8'));
         }
@@ -82,6 +88,7 @@ public final class ItemCatalog {
                 "stage", stage.id(),
                 "energy", energy + "/" + maxEnergy,
                 "soulbound", Boolean.toString(soulbound),
+                "lore", LORE_VERSION,
                 DATA_OWNER, owner.toString()));
         if (energy >= maxEnergy) {
             data.put(DATA_GLINT, "true");
@@ -92,6 +99,35 @@ public final class ItemCatalog {
                 name,
                 lore,
                 data);
+    }
+
+    /** Kräfte mit Standard-Taste; Gesperrtes ist ausgegraut. */
+    private static List<LocalizedText> powerLore(Crystal crystal, int tier) {
+        char accent = crystal.chatColor();
+        List<LocalizedText> out = new ArrayList<>();
+        List<LocalizedText> passives = new ArrayList<>();
+        for (PowerInfo power : PowerInfo.of(crystal.id())) {
+            boolean unlocked = tier >= power.tier();
+            if (power.slot() == 0) {
+                if (unlocked) {
+                    passives.add(power.displayName().withColor(accent));
+                }
+            } else if (unlocked) {
+                String fallback = CrystalGuide.trigger(power.slot()).replace(" mit Kristall", "") + ": %s";
+                out.add(LocalizedText.of("lore.xmassmp.trigger." + power.slot(), fallback)
+                        .withArgs(power.displayName().withColor(accent)).withColor('7'));
+            } else {
+                out.add(LocalizedText.of("lore.xmassmp.trigger.3.locked", "%s – ab Tier 2")
+                        .withArgs(power.displayName()).withColor('8'));
+            }
+        }
+        if (passives.size() == 2) {
+            out.add(LocalizedText.of("lore.xmassmp.passives", "Passiv: %s, %s")
+                    .withArgs(passives.get(0), passives.get(1)).withColor('7'));
+        } else if (passives.size() == 1) {
+            out.add(LocalizedText.of("lore.xmassmp.passive", "Passiv: %s").withArgs(passives.get(0)).withColor('7'));
+        }
+        return out;
     }
 
     /** Gebundener Kristall, der vom Inventar-Abgleich verwaltet wird. */

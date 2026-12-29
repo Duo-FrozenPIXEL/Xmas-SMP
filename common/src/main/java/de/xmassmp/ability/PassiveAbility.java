@@ -1,5 +1,7 @@
 package de.xmassmp.ability;
 
+import de.xmassmp.platform.PlayerHandle;
+
 /** Dauerhaft wirkende Fähigkeit. */
 public non-sealed interface PassiveAbility extends Ability {
 
@@ -9,4 +11,11 @@ public non-sealed interface PassiveAbility extends Ability {
     }
 
     void tick(AbilityContext context);
+
+    /**
+     * Die Passive wirkt nicht mehr (anderer Kristall, abgeschaltet, Respawn …): dauerhafte Änderungen am
+     * Spieler zurücknehmen.
+     */
+    default void stop(PlayerHandle player) {
+    }
 }

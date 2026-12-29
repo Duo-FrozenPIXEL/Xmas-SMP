@@ -16,7 +16,7 @@ import xyz.nucleoid.packettweaker.PacketContext;
  * Totem des Repair Kits. Clients sehen einen aktiven, unheilvollen Tresor ({@code minecraft:vault}).
  *
  * <p>Abbauen läuft über Polymer auf dem Server (der Client bekommt Abbau-Lähmung, damit er nicht
- * selbst „fertig abbaut“). Der Fortschritt pro Tick ist fest {@code 1 / totem.breakSeconds·20} –
+ * selbst „fertig abbaut“). Der Fortschritt pro Tick ist fest {@code 1 / TotemService.breakTicks()} –
  * Werkzeug, Effizienz, Eile und Abbaulähmung spielen keine Rolle. Loslassen setzt ihn zurück.
  */
 final class TotemBlock extends Block implements PolymerBlock {

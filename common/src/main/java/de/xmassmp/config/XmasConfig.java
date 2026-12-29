@@ -28,6 +28,60 @@ public final class XmasConfig {
     public Effects effects = new Effects();
     public Events events = new Events();
     public Audit audit = new Audit();
+    /** Werte je Kraft ({@code fire.meteor} …) und {@link #COMMON}; Zugriff über {@link #number}/{@link #flag}. */
+    public Map<String, Map<String, Object>> abilities = AbilityDefaults.create();
+
+    /** Block mit den gemeinsamen Regeln aller Kräfte in {@code abilities}. */
+    public static final String COMMON = "common";
+
+    /** Zahl aus {@code abilities.<id>}. */
+    public double number(String id, String key) {
+        Object value = value(id, key);
+        if (value instanceof Number number) {
+            return number.doubleValue();
+        }
+        throw new IllegalArgumentException("Kein Zahlenwert: abilities." + id + "." + key);
+    }
+
+    /** Schalter aus {@code abilities.<id>}. */
+    public boolean flag(String id, String key) {
+        return !(value(id, key) instanceof Boolean flag) || flag;
+    }
+
+    /** {@code abilities.<id>.enabled}; Kräfte ohne Eintrag (z. B. Erweiterungen) sind aktiv. */
+    public boolean abilityEnabled(String id) {
+        return !abilities.containsKey(id) || flag(id, "enabled");
+    }
+
+    private Object value(String id, String key) {
+        Map<String, Object> values = abilities.get(id);
+        return values == null ? null : values.get(key);
+    }
+
+    /** Ergänzt fehlende Werte und ersetzt ungültige durch den Standard. */
+    private void validateAbilities(List<String> warnings) {
+        Map<String, Map<String, Object>> given = abilities == null ? Map.of() : abilities;
+        Map<String, Map<String, Object>> merged = AbilityDefaults.create();
+        given.forEach((id, values) -> {
+            Map<String, Object> target = merged.get(id);
+            if (target == null || values == null) {
+                warnings.add("abilities." + id + (target == null ? " ist unbekannt – ignoriert" : " ist leer – Standard verwendet"));
+                return;
+            }
+            values.forEach((key, value) -> {
+                Object standard = target.get(key);
+                if (standard == null) {
+                    warnings.add("abilities." + id + "." + key + " ist unbekannt – ignoriert");
+                } else if (standard instanceof Boolean ? !(value instanceof Boolean)
+                        : !(value instanceof Number n) || !Double.isFinite(n.doubleValue()) || n.doubleValue() < 0) {
+                    warnings.add("abilities." + id + "." + key + " ungültig – " + standard + " verwendet");
+                } else {
+                    target.put(key, value);
+                }
+            });
+        });
+        abilities = merged;
+    }
 
     public static final class General {
         public boolean enabled = true;
@@ -109,8 +163,10 @@ public final class XmasConfig {
         public int durationMinutes = 10;
         /** Energie unter diesem Wert wird am Ende auf genau diesen Wert gesetzt. */
         public int restoreTo = 5;
-        /** Abbauzeit, fest – unabhängig von Werkzeug, Effizienz und Eile. */
+        /** Von dieser Zahl zählt der Countdown beim Abbauen herunter. */
         public int breakSeconds = 10;
+        /** So viele Sekunden dauert der Countdown zusätzlich: Die Zahlen dehnen sich wie in einer Game-Show. */
+        public int suspenseSeconds = 10;
         /** Wer in dieser Zeit nach dem Aufstellen im Kreis steht, nimmt teil. */
         public int joinSeconds = 30;
         /** Koordinaten beim Aufstellen per Chat und Titel an alle. */
@@ -172,6 +228,7 @@ public final class XmasConfig {
         if (effects == null) effects = new Effects();
         if (events == null) events = new Events();
         if (audit == null) audit = new Audit();
+        validateAbilities(warnings);
 
         if (energy.min > energy.max) {
             warnings.add("energy.min (" + energy.min + ") > energy.max (" + energy.max + ") – Werte getauscht");
@@ -221,7 +278,8 @@ public final class XmasConfig {
             warnings.add("trader.cooldownMinutes < 0 – auf 0 gesetzt");
             trader.cooldownMinutes = 0;
         }
-        if (totem.radius < 1 || totem.durationMinutes < 1 || totem.breakSeconds < 1 || totem.joinSeconds < 0
+        if (totem.radius < 1 || totem.durationMinutes < 1 || totem.breakSeconds < 1 || totem.suspenseSeconds < 0
+                || totem.joinSeconds < 0
                 || totem.restoreTo < energy.min || totem.restoreTo > energy.max) {
             warnings.add("totem: ungültige Werte – Standardwerte verwendet");
             boolean enabled = totem.enabled;

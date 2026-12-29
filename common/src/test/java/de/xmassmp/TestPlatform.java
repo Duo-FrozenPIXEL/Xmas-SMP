@@ -5,6 +5,7 @@ import de.xmassmp.effect.ParticleSpec;
 import de.xmassmp.event.EventHost;
 import de.xmassmp.item.ItemCatalog;
 import de.xmassmp.item.ItemSpec;
+import de.xmassmp.platform.CombatHost;
 import de.xmassmp.platform.Platform;
 import de.xmassmp.platform.PlayerHandle;
 import de.xmassmp.platform.TotemHost;
@@ -115,6 +116,14 @@ public final class TestPlatform implements Platform {
             public void runCommand(String command) {
             }
         };
+    }
+
+    /** Kampf-Anbindung; Tests setzen hier eine Arena mit Attrappen ein. */
+    public CombatHost combat = CombatHost.unsupported();
+
+    @Override
+    public CombatHost combatHost() {
+        return combat;
     }
 
     @Override

@@ -11,6 +11,10 @@ public interface DisplayHandle {
     /** Ändert Größe/Drehung/Verschiebung, über {@code ticks} weich interpoliert (0 = sofort). */
     void transform(DisplayTransform transform, int ticks);
 
+    /** Ändert den Inhalt eines Text-Displays (§-Farbcodes); bei anderen Arten wirkungslos. */
+    default void text(String legacyText) {
+    }
+
     void remove();
 
     boolean isRemoved();

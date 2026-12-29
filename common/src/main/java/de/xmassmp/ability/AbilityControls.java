@@ -12,6 +12,8 @@ import de.xmassmp.player.PlayerListener;
 
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
+import java.util.function.BiPredicate;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -36,6 +38,7 @@ public final class AbilityControls implements PlayerListener {
     private final Supplier<XmasConfig> config;
     private final HudService hud;
     private final LongSupplier clockMillis;
+    private BiPredicate<UUID, String> recast = (player, ability) -> false;
 
     public AbilityControls(CrystalRegistry crystals, AbilityRegistry abilities, AbilityService service,
                            PlayerDataStore players, Supplier<XmasConfig> config, HudService hud,
@@ -47,6 +50,11 @@ public final class AbilityControls implements PlayerListener {
         this.config = config;
         this.hud = hud;
         this.clockMillis = clockMillis;
+    }
+
+    /** @param handler liefert {@code true}, wenn eine laufende Kraft den Tastendruck selbst verbraucht */
+    public void setRecastHandler(BiPredicate<UUID, String> handler) {
+        this.recast = handler;
     }
 
     @Override
@@ -110,9 +118,13 @@ public final class AbilityControls implements PlayerListener {
             hud.flash(player, "§7" + slotName(slot) + " gibt es noch nicht.");
             return;
         }
+        // Nachsetzen (Sturzflug, Komet zurückrufen …) geht trotz laufender Abklingzeit.
+        if (recast.test(player.uuid(), ability.get().id())) {
+            return;
+        }
         AbilityService.Result result = service.tryActivate(player, data, crystal.get(), ability.get());
         String feedback = switch (result) {
-            case ACTIVATED -> null;
+            case ACTIVATED, REJECTED -> null; // Bei REJECTED hat die Kraft selbst eine Meldung geschickt.
             case DISABLED -> "§7Fähigkeiten sind gerade abgeschaltet.";
             case LOCKED -> "§7" + slotName(slot) + " schaltest du mit Tier " + AbilityService.requiredTier(ability.get())
                     + " frei.";

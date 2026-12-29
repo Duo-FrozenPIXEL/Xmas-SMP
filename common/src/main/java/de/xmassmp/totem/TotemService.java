@@ -1,16 +1,8 @@
 package de.xmassmp.totem;
 
 import de.xmassmp.config.XmasConfig;
-import de.xmassmp.effect.DisplayHandle;
-import de.xmassmp.effect.DisplaySpec;
-import de.xmassmp.effect.DisplayTransform;
-import de.xmassmp.effect.Easing;
 import de.xmassmp.effect.EffectEngine;
 import de.xmassmp.effect.EffectHandle;
-import de.xmassmp.effect.EffectTimeline;
-import de.xmassmp.effect.ParticleSpec;
-import de.xmassmp.effect.Shapes;
-import de.xmassmp.effect.SoundStack;
 import de.xmassmp.energy.EnergyLedger;
 import de.xmassmp.energy.EnergyService;
 import de.xmassmp.hud.HudService;
@@ -22,10 +14,10 @@ import de.xmassmp.platform.WorldRef;
 import de.xmassmp.platform.XmasLogger;
 import de.xmassmp.player.PlayerDataStore;
 import de.xmassmp.player.PlayerListener;
+import de.xmassmp.power.GroundMap;
 import de.xmassmp.text.Messages;
 import de.xmassmp.util.BlockPos;
 import de.xmassmp.util.JsonFiles;
-import de.xmassmp.util.Rgb;
 import de.xmassmp.util.Vec3;
 
 import java.io.IOException;
@@ -34,7 +26,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -46,13 +40,16 @@ import java.util.function.Supplier;
  *
  * <ul>
  *   <li>Aufstellen: global höchstens ein Totem; die Koordinaten gehen per Chat und Titel an alle.</li>
- *   <li>Teilnehmer ist, wer in den ersten {@code totem.joinSeconds} im Kreis steht. Wer ihn danach
- *       verlässt, stirbt oder sich ausloggt, scheidet aus. Ein Server-Neustart zählt nicht: Teilnehmer
- *       haben danach {@link #RECONNECT_GRACE_TICKS}, um zurückzukommen.</li>
+ *   <li>Teilnehmer ist, wer in den ersten {@code totem.joinSeconds} im Kreis steht. Die Grenze wird in
+ *       jedem Tick geprüft: Wer sie überschreitet, ist sofort raus – in der Beitrittszeit darf man
+ *       zurückkommen, danach nicht mehr. Auch wer stirbt oder sich ausloggt, scheidet aus.
+ *       Ein Server-Neustart zählt nicht: Teilnehmer haben danach {@link #RECONNECT_GRACE_TICKS}, um
+ *       zurückzukommen.</li>
  *   <li>Nach {@code totem.durationMinutes} zerbricht das Totem, erst dann bekommen alle verbliebenen
  *       Teilnehmer mit weniger als {@code totem.restoreTo} Energie genau diesen Wert.</li>
- *   <li>Zerstören dauert fest {@code totem.breakSeconds} (der Adapter liefert den Abbau-Fortschritt);
- *       loslassen, sterben oder wegschauen setzt den Countdown zurück. Dann scheitert das Ritual für alle,
+ *   <li>Zerstören dauert fest {@code breakSeconds + suspenseSeconds} (der Adapter liefert den
+ *       Abbau-Fortschritt). Der {@link Countdown} zählt dabei ab {@code breakSeconds} herunter;
+ *       loslassen, sterben oder wegschauen setzt ihn zurück. Bei 0 scheitert das Ritual für alle,
  *       das Repair Kit ist verloren.</li>
  * </ul>
  */
@@ -65,10 +62,14 @@ public final class TotemService implements PlayerListener {
     private static final int[] ANNOUNCE_AT = {300, 60, 30, 10};
     /** Höchstens so oft geht „Totem wird angegriffen!“ in den Chat. */
     private static final int ATTACK_BROADCAST_TICKS = 10 * TICKS_PER_SECOND;
-    private static final Rgb RING = Rgb.hex("#7CFFB2");
-    private static final Rgb RING_ACCENT = Rgb.hex("#FF5FD7");
-    private static final Rgb DANGER = Rgb.hex("#FF2D55");
-    private static final Rgb DANGER_ACCENT = Rgb.hex("#8E3BFF");
+    /** So weit darf man über den Ring treten, bevor es als Verlassen zählt (halbe Spielerbreite + Lag). */
+    private static final double EDGE_TOLERANCE = 0.5;
+    /** Ab diesem Abstand zum Ring warnt das HUD. */
+    private static final double EDGE_WARNING = 2.5;
+    /** Wer kürzer als das am Totem kratzt, bekommt keinen Abbruch-Auftritt (verhindert Sound-Spam). */
+    private static final int MIN_SHOW_TICKS = 30;
+    /** Obergrenze, falls der Adapter nie einen Abbruch meldet. */
+    private static final int SHOW_MAX_TICKS = 60 * 60 * TICKS_PER_SECOND;
 
     /** Laufendes Totem. Wird in {@code totem.json} gespeichert. */
     static final class Active {
@@ -101,8 +102,14 @@ public final class TotemService implements PlayerListener {
     private final Path file;
     private Active active;
     private EffectHandle ambience;
+    private EffectHandle show;
+    /** Abbruch erst im nächsten Tick zeigen: Minecraft meldet ihn auch direkt vor dem Zerstören. */
+    private boolean abortPending;
     /** Angreifer → Tick, an dem sein Abbauen begann. */
     private final Map<UUID, Long> attackers = new HashMap<>();
+    /** Wer schon begrüßt wurde; beim Wiedereintritt gibt es nur einen kurzen Hinweis. */
+    private final Set<UUID> greeted = new HashSet<>();
+    private int lastNumber = -1;
     private long reconnectUntilAge = -1;
     private long lastAttackBroadcast = Long.MIN_VALUE / 2;
     private long tick;
@@ -177,7 +184,7 @@ public final class TotemService implements PlayerListener {
         reconnectUntilAge = -1;
         save();
         startAmbience();
-        effects.play(placeEffect(), world, pos.topCenter().add(0, -1, 0));
+        effects.play(TotemShow.place(cfg.totem.radius), world, pos.topCenter().add(0, -1, 0));
         String coords = where(totem);
         for (PlayerHandle online : platform.onlinePlayers()) {
             if (cfg.totem.announceCoordinates) {
@@ -207,27 +214,58 @@ public final class TotemService implements PlayerListener {
                 fail(null, "§7Das Repair-Totem bei §f" + where(totem) + "§7 ist verschwunden.");
                 return;
             }
-            updateMembers(totem, cfg);
+            dropOffline(totem);
             announceRemaining(totem);
             save();
         }
+        updateMembers(totem, cfg);
         tickAttack(totem, cfg);
         if (totem.ageTicks >= totem.totalTicks) {
             complete(totem, cfg);
         }
     }
 
+    private boolean isJoining(Active totem) {
+        return totem.ageTicks <= config.get().totem.joinSeconds * (long) TICKS_PER_SECOND;
+    }
+
+    /** Jeden Tick: Wer die Grenze überschreitet, merkt es sofort. */
     private void updateMembers(Active totem, XmasConfig cfg) {
-        boolean joining = totem.ageTicks <= cfg.totem.joinSeconds * (long) TICKS_PER_SECOND;
+        boolean joining = isJoining(totem);
         for (PlayerHandle player : platform.onlinePlayers()) {
             UUID uuid = player.uuid();
-            boolean inside = player.isAlive() && isInside(totem, player, cfg);
-            if (joining && inside && !totem.eliminated.contains(uuid) && totem.participants.add(uuid)) {
-                player.sendMessage(Messages.prefixed("§aDu nimmst am Repair-Totem teil.§7 Bleib bis zum Ende im Kreis!"));
-            } else if (!inside && totem.participants.contains(uuid) && !joining) {
-                eliminate(totem, uuid, player, "§cDu hast den Kreis verlassen – das Totem wirkt für dich nicht mehr.");
+            if (!player.isAlive()) {
+                continue; // onDeath kümmert sich darum
+            }
+            if (totem.participants.contains(uuid)) {
+                if (edgeDistance(totem, player, cfg) < -EDGE_TOLERANCE) {
+                    leave(totem, player, joining, cfg);
+                }
+            } else if (joining && !totem.eliminated.contains(uuid) && isInside(totem, player, cfg)) {
+                totem.participants.add(uuid);
+                if (greeted.add(uuid)) {
+                    player.sendMessage(Messages.prefixed(
+                            "§aDu nimmst am Repair-Totem teil.§7 Bleib bis zum Ende im leuchtenden Ring!"));
+                } else {
+                    hud.flash(player, "§a✚ Wieder dabei – bleib im Ring!");
+                }
             }
         }
+    }
+
+    private void leave(Active totem, PlayerHandle player, boolean joining, XmasConfig cfg) {
+        if (!joining) {
+            player.showTitle("§c✖ Ausgeschieden", "§7Du hast den Kreis verlassen", 2, 40, 10);
+            eliminate(totem, player.uuid(), player, "§cDu hast den Kreis verlassen – das Totem wirkt für dich nicht mehr.");
+            return;
+        }
+        totem.participants.remove(player.uuid());
+        long left = cfg.totem.joinSeconds * (long) TICKS_PER_SECOND - totem.ageTicks;
+        hud.flash(player, "§e⚠ Du bist aus dem Kreis! Noch §f" + HudService.formatSeconds(left * 50) + "§e, um zurückzukommen.");
+        effects.play(TotemShow.left(), player.world(), player.position());
+    }
+
+    private void dropOffline(Active totem) {
         if (reconnectUntilAge < 0 || totem.ageTicks > reconnectUntilAge) {
             for (UUID uuid : Set.copyOf(totem.participants)) {
                 if (platform.player(uuid).isEmpty()) {
@@ -238,12 +276,16 @@ public final class TotemService implements PlayerListener {
     }
 
     static boolean isInside(Active totem, PlayerHandle player, XmasConfig cfg) {
+        return edgeDistance(totem, player, cfg) >= 0;
+    }
+
+    /** Blöcke bis zur Grenze; negativ außerhalb, {@code -∞} in einer anderen Welt. */
+    private static double edgeDistance(Active totem, PlayerHandle player, XmasConfig cfg) {
         if (!player.world().id().equals(totem.world)) {
-            return false;
+            return Double.NEGATIVE_INFINITY;
         }
-        Vec3 center = totem.pos().center();
-        Vec3 d = player.position().subtract(center);
-        return Math.hypot(d.x(), d.z()) <= cfg.totem.radius && Math.abs(d.y()) <= cfg.totem.radius;
+        Vec3 d = player.position().subtract(totem.pos().center());
+        return cfg.totem.radius - Math.max(Math.hypot(d.x(), d.z()), Math.abs(d.y()));
     }
 
     private void eliminate(Active totem, UUID uuid, PlayerHandle player, String message) {
@@ -253,9 +295,7 @@ public final class TotemService implements PlayerListener {
         totem.eliminated.add(uuid);
         if (player != null && message != null) {
             player.sendMessage(Messages.prefixed(message));
-            effects.play(EffectTimeline.builder()
-                    .sound(0, SoundStack.builder().layer("minecraft:block.beacon.deactivate", 0.6f, 1.6f).build())
-                    .build(), player.world(), player.position());
+            effects.play(TotemShow.left(), player.world(), player.position());
         }
     }
 
@@ -273,20 +313,21 @@ public final class TotemService implements PlayerListener {
         int restored = 0;
         for (UUID uuid : Set.copyOf(totem.participants)) {
             Optional<PlayerHandle> player = platform.player(uuid);
-            if (player.isEmpty() || !isInside(totem, player.get(), cfg)) {
+            if (player.isEmpty() || edgeDistance(totem, player.get(), cfg) < -EDGE_TOLERANCE) {
                 continue;
             }
             int current = players.get(uuid).energy();
             if (current < cfg.totem.restoreTo) {
                 energy.change(player.get(), cfg.totem.restoreTo - current, EnergyLedger.TOTEM, totem.placedBy);
                 player.get().showTitle("§a✚ " + cfg.totem.restoreTo + " Energie", "§7Das Totem hat dich geheilt", 5, 50, 15);
+                effects.play(TotemShow.reward(), player.get().world(), player.get()::position);
                 restored++;
             } else {
                 player.get().sendMessage(Messages.prefixed("Du hattest schon genug Energie – das Totem gab dir nichts."));
             }
         }
         platform.totemHost().remove(totem.worldRef(), totem.pos());
-        effects.play(shatterEffect(RING, RING_ACCENT, cfg.totem.radius), totem.worldRef(), totem.pos().center());
+        effects.play(TotemShow.shatter(TotemShow.Mood.OPEN, cfg.totem.radius), totem.worldRef(), totem.pos().center());
         broadcast("§dDas Repair-Totem§7 bei §f" + where(totem) + "§7 ist zerfallen. §a" + restored
                 + "§7 Spieler bekamen ihre Energie zurück.");
         clear();
@@ -298,7 +339,7 @@ public final class TotemService implements PlayerListener {
             return;
         }
         platform.totemHost().remove(totem.worldRef(), totem.pos());
-        effects.play(shatterEffect(DANGER, DANGER_ACCENT, config.get().totem.radius), totem.worldRef(), totem.pos().center());
+        effects.play(TotemShow.shatter(TotemShow.Mood.ATTACKED, config.get().totem.radius), totem.worldRef(), totem.pos().center());
         broadcast(message);
         logger.info("Repair-Totem bei " + where(totem) + " gescheitert" + (breaker != null ? " (zerstört von " + breaker + ")" : ""));
         clear();
@@ -307,6 +348,9 @@ public final class TotemService implements PlayerListener {
     private void clear() {
         active = null;
         attackers.clear();
+        abortPending = false;
+        greeted.clear();
+        stopShow();
         if (ambience != null) {
             ambience.cancel();
             ambience = null;
@@ -331,10 +375,12 @@ public final class TotemService implements PlayerListener {
             return false;
         }
         if (stage < 0) {
-            if (attackers.remove(player.uuid()) != null) {
-                effects.play(EffectTimeline.builder().sound(0, SoundStack.builder()
-                        .layer("minecraft:block.vault.deactivate", 0.8f, 1.2f).build()).build(),
-                        world, pos.center());
+            Long since = attackers.remove(player.uuid());
+            if (since != null && attackers.isEmpty()) {
+                stopShow();
+                if (tick - since >= MIN_SHOW_TICKS) {
+                    abortPending = true;
+                }
             }
             return true;
         }
@@ -343,7 +389,7 @@ public final class TotemService implements PlayerListener {
             lastAttackBroadcast = tick;
             broadcast("§c⚠ Das Repair-Totem bei §f" + where(totem) + "§c wird angegriffen!");
         }
-        effects.play(hitEffect(), world, pos.center());
+        effects.play(TotemShow.hit(), world, pos.center());
         return true;
     }
 
@@ -354,39 +400,90 @@ public final class TotemService implements PlayerListener {
             return;
         }
         String name = breaker == null ? null : breaker.name();
+        effects.play(TotemShow.jackpot(), world, pos.topCenter().add(0, -1, 0));
+        audience(totem).forEach(p -> p.showTitle("§6★ §e§lGEKNACKT! §6★",
+                "§7" + (name != null ? name : "Jemand") + " hat den Tresor geplündert", 0, 50, 20));
         fail(name, "§c✖ " + (name != null ? name : "Jemand") + "§7 hat das §dRepair-Totem§7 bei §f" + where(totem)
                 + "§7 zerstört. Niemand bekommt Energie.");
     }
 
     /** Abbauzeit in Ticks für den Adapter (fest, unabhängig vom Werkzeug). */
     public int breakTicks() {
-        return config.get().totem.breakSeconds * TICKS_PER_SECOND;
+        XmasConfig.Totem cfg = config.get().totem;
+        return (cfg.breakSeconds + cfg.suspenseSeconds) * TICKS_PER_SECOND;
     }
 
     private void tickAttack(Active totem, XmasConfig cfg) {
+        if (abortPending) {
+            abortPending = false;
+            if (attackers.isEmpty()) {
+                abort(totem);
+            }
+        }
         if (attackers.isEmpty()) {
             return;
         }
         attackers.keySet().removeIf(uuid -> platform.player(uuid).map(p -> !p.isAlive()).orElse(true));
-        long earliest = attackers.values().stream().mapToLong(Long::longValue).min().orElse(tick);
-        long elapsed = tick - earliest;
-        long total = breakTicks();
-        long leftTicks = Math.max(0, total - elapsed);
-        boolean finale = leftTicks <= 3L * TICKS_PER_SECOND;
-        int interval = finale ? TICKS_PER_SECOND / 2 : TICKS_PER_SECOND;
-        if (elapsed % interval == 0) {
-            float pitch = 0.6f + 1.3f * (float) elapsed / total;
-            effects.play(EffectTimeline.builder().sound(0, SoundStack.builder()
-                    .layer("minecraft:block.note_block.bell", 1.2f, Math.min(2f, pitch))
-                    .layer("minecraft:block.vault.ambient", 0.8f, 0.8f + pitch * 0.3f)
-                    .build()).build(), totem.worldRef(), totem.pos().center());
+        if (attackers.isEmpty()) {
+            stopShow();
+            abort(totem);
+            return;
         }
-        // Rot-violette Spirale, die sich mit dem Countdown um das Totem zusammenzieht.
-        double p = (double) elapsed / total;
-        ParticleSpec spiral = ParticleSpec.transition(DANGER, DANGER_ACCENT, 0.9f);
-        effects.play(EffectTimeline.builder().at(0, c -> c.particles(spiral,
-                Shapes.spiral(2.2 - 1.6 * p, 2.4, 1.5, 12, tick * 0.3))).build(),
-                totem.worldRef(), totem.pos().topCenter().add(0, -1, 0));
+        Countdown countdown = countdown(cfg);
+        if (show == null) {
+            show = effects.play(TotemShow.countdown(countdown, SHOW_MAX_TICKS, this::attackTicks), totem.worldRef(),
+                    totem.pos().topCenter().add(0, -1, 0));
+            lastNumber = -1;
+        }
+        int number = countdown.number(attackTicks());
+        if (number != lastNumber) {
+            lastNumber = number;
+            String line = moderation(number, cfg.totem.breakSeconds);
+            if (line != null) {
+                audience(totem).forEach(p -> p.showTitle(TotemShow.label(number), line, 0, number <= 3 ? 40 : 25, 5));
+            }
+        }
+    }
+
+    /** Was der Showmaster zur Zahl sagt; {@code null} = nur die schwebende Zahl. */
+    private static String moderation(int number, int from) {
+        if (number == from) {
+            return "§e✦ Die Tresor-Show beginnt! ✦";
+        }
+        return switch (number) {
+            case 5 -> "§eHalbzeit! Hält jemand dagegen?";
+            case 3 -> "§6Das Publikum hält den Atem an …";
+            case 2 -> "§6Gleich … gleich …";
+            case 1 -> "§c§lTROMMELWIRBEL!";
+            default -> null;
+        };
+    }
+
+    private static Countdown countdown(XmasConfig cfg) {
+        return new Countdown(cfg.totem.breakSeconds, (cfg.totem.breakSeconds + cfg.totem.suspenseSeconds) * TICKS_PER_SECOND);
+    }
+
+    /** Ticks, seit denen der erste der aktuellen Angreifer abbaut. */
+    private long attackTicks() {
+        return tick - attackers.values().stream().mapToLong(Long::longValue).min().orElse(tick);
+    }
+
+    /** Alle, die nah genug für die Show sind. */
+    private List<PlayerHandle> audience(Active totem) {
+        XmasConfig cfg = config.get();
+        return platform.onlinePlayers().stream().filter(p -> edgeDistance(totem, p, cfg) >= -5).toList();
+    }
+
+    private void abort(Active totem) {
+        effects.play(TotemShow.aborted(), totem.worldRef(), totem.pos().topCenter().add(0, -1, 0));
+        audience(totem).forEach(p -> p.showTitle("§7§lAbgebrochen!", "§7Der Tresor bleibt zu – der Countdown beginnt von vorn", 0, 30, 10));
+    }
+
+    private void stopShow() {
+        if (show != null) {
+            show.cancel();
+            show = null;
+        }
     }
 
     // ------------------------------------------------------------------ Spieler
@@ -412,16 +509,14 @@ public final class TotemService implements PlayerListener {
         if (totem == null) {
             return "";
         }
-        if (!attackers.isEmpty()) {
-            Optional<PlayerHandle> player = platform.player(uuid);
-            if (player.isPresent() && isInside(totem, player.get(), config.get())) {
-                long earliest = attackers.values().stream().mapToLong(Long::longValue).min().orElse(tick);
-                long left = Math.max(0, breakTicks() - (tick - earliest));
-                return "§c⚠ Totem " + ((left + TICKS_PER_SECOND - 1) / TICKS_PER_SECOND);
-            }
+        XmasConfig cfg = config.get();
+        double edge = platform.player(uuid).map(p -> edgeDistance(totem, p, cfg)).orElse(Double.NEGATIVE_INFINITY);
+        String warning = totem.participants.contains(uuid) && edge < EDGE_WARNING ? " §c⚠ Rand!" : "";
+        if (!attackers.isEmpty() && edge >= 0) {
+            return "§c⚠ Totem " + countdown(cfg).number(attackTicks()) + warning;
         }
         if (totem.participants.contains(uuid)) {
-            return "§d✚ " + HudService.formatSeconds((totem.totalTicks - totem.ageTicks) * 50);
+            return "§d✚ " + HudService.formatSeconds((totem.totalTicks - totem.ageTicks) * 50) + warning;
         }
         return "";
     }
@@ -494,99 +589,21 @@ public final class TotemService implements PlayerListener {
         }
         Active totem = active;
         int ticks = (int) Math.max(1, totem.totalTicks - totem.ageTicks);
-        ambience = effects.play(ambienceEffect(config.get().totem.radius, ticks), totem.worldRef(),
-                totem.pos().topCenter().add(0, -1, 0));
+        int radius = config.get().totem.radius;
+        GroundMap ground = new GroundMap(platform.combatHost(), totem.worldRef(), totem.y, radius, radius);
+        ambience = effects.play(TotemShow.ambience(radius, ticks, ground, () -> mood(totem), () -> viewers(totem)),
+                totem.worldRef(), totem.pos().topCenter().add(0, -1, 0));
     }
 
-    // ------------------------------------------------------------------ Effekte
-
-    /** Lichtsäule und Ring, der sich vom Totem bis zum Rand des Kreises ausbreitet. */
-    static EffectTimeline placeEffect() {
-        ParticleSpec beam = ParticleSpec.of("minecraft:end_rod").count(2).spread(0.1, 0.4, 0.1).speed(0.01);
-        ParticleSpec wave = ParticleSpec.transition(RING, RING_ACCENT, 1.4f);
-        return EffectTimeline.builder()
-                .sound(0, SoundStack.builder()
-                        .layer("minecraft:block.beacon.activate", 1.2f, 0.9f)
-                        .layer("minecraft:block.vault.activate", 1f, 0.8f, 0.05f, 4)
-                        .layer("minecraft:item.totem.use", 0.5f, 1.5f, 0.05f, 10)
-                        .build())
-                .phase(20, Easing.EASE_OUT, (c, p, f) -> {
-                    for (int i = 0; i < 6; i++) {
-                        c.particle(beam, new Vec3(0, 1.0 + i * 1.5 * p, 0));
-                    }
-                })
-                .phase(30, Easing.EASE_OUT, (c, p, f) -> c.particles(wave,
-                        Shapes.ring(1 + 14 * p, 48 + (int) (40 * p), f * 0.05).stream()
-                                .map(v -> v.add(0, 0.2, 0)).toList()))
-                .build();
+    private TotemShow.Mood mood(Active totem) {
+        if (!attackers.isEmpty()) {
+            return TotemShow.Mood.ATTACKED;
+        }
+        return isJoining(totem) ? TotemShow.Mood.OPEN : TotemShow.Mood.LOCKED;
     }
 
-    /**
-     * Läuft während des ganzen Rituals: schwebendes Repair Kit (Item-Display), langsam rotierende
-     * Innenspirale und der Partikelring am Rand des Kreises.
-     */
-    static EffectTimeline ambienceEffect(int radius, int ticks) {
-        ParticleSpec edge = ParticleSpec.transition(RING, RING_ACCENT, 1.2f);
-        ParticleSpec inner = ParticleSpec.dust(RING_ACCENT, 0.8f);
-        ParticleSpec glow = ParticleSpec.of("minecraft:glow").count(1).spread(0.3);
-        int edgePoints = Math.max(32, (int) (radius * 2 * Math.PI / 1.2));
-        DisplayHandle[] kit = new DisplayHandle[1];
-        return EffectTimeline.builder()
-                .during(0, ticks, (c, p, f) -> {
-                    if (kit[0] == null) {
-                        kit[0] = c.display(DisplaySpec.item(CustomItem.REPAIR_KIT.itemId()).scale(0.9).fullBright()
-                                .glow(RING), new Vec3(0, 2.0, 0));
-                    }
-                    if (f % 4 == 0) {
-                        double bob = Math.sin(f * 0.08) * 0.15;
-                        kit[0].moveTo(c.origin().add(0, 2.0 + bob, 0), 4);
-                        kit[0].transform(DisplayTransform.scaled(0.9).withRotation(f * 3f, 0, 0), 4);
-                    }
-                    if (f % 5 == 0) {
-                        c.particles(edge, Shapes.ring(radius, edgePoints, f * 0.01).stream()
-                                .map(v -> v.add(0, 0.2, 0)).toList());
-                    }
-                    if (f % 2 == 0) {
-                        c.particles(inner, Shapes.spiral(1.2, 2.2, 1, 6, f * 0.12));
-                    }
-                    if (f % 10 == 0) {
-                        c.particle(glow, new Vec3(0, 2.0, 0));
-                    }
-                    if (f % 80 == 0) {
-                        c.sound(SoundStack.builder().layer("minecraft:block.beacon.ambient", 0.8f, 1.2f).build());
-                    }
-                })
-                .build();
-    }
-
-    static EffectTimeline hitEffect() {
-        ParticleSpec splinters = ParticleSpec.transition(DANGER, DANGER_ACCENT, 1.0f).count(6).spread(0.35).speed(0.1);
-        ParticleSpec crit = ParticleSpec.of("minecraft:crit").count(4).spread(0.3).speed(0.3);
-        return EffectTimeline.builder()
-                .at(0, c -> {
-                    c.particle(splinters, Vec3.ZERO);
-                    c.particle(crit, Vec3.ZERO);
-                })
-                .build();
-    }
-
-    /** Explosion aus Totem- und End-Rod-Partikeln, der Ring fällt in sich zusammen. */
-    static EffectTimeline shatterEffect(Rgb color, Rgb accent, int radius) {
-        ParticleSpec totem = ParticleSpec.of("minecraft:totem_of_undying").count(60).spread(0.5).speed(0.8);
-        ParticleSpec rods = ParticleSpec.of("minecraft:end_rod").count(30).spread(0.3).speed(0.35);
-        ParticleSpec collapse = ParticleSpec.transition(color, accent, 1.3f);
-        return EffectTimeline.builder()
-                .sound(0, SoundStack.builder()
-                        .layer("minecraft:block.glass.break", 1.4f, 0.7f, 0.05f, 0)
-                        .layer("minecraft:block.beacon.deactivate", 1.2f, 0.8f, 0f, 2)
-                        .layer("minecraft:block.amethyst_cluster.break", 1f, 0.6f, 0.1f, 4)
-                        .build())
-                .at(0, c -> {
-                    c.particle(totem, Vec3.ZERO);
-                    c.particle(rods, Vec3.ZERO);
-                })
-                .phase(24, Easing.EASE_IN, (c, p, f) -> c.particles(collapse,
-                        Shapes.ring(radius * (1 - p) + 0.3, 40, f * 0.1).stream().map(v -> v.add(0, -0.3, 0)).toList()))
-                .build();
+    private List<Vec3> viewers(Active totem) {
+        XmasConfig cfg = config.get();
+        return platform.onlinePlayers().stream().filter(p -> edgeDistance(totem, p, cfg) > -10).map(PlayerHandle::position).toList();
     }
 }

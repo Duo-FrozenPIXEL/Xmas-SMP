@@ -8,8 +8,9 @@ import de.xmassmp.util.Rgb;
  * <p>Displays sind reine Optik: Sie haben keine Hitbox, werden nicht gespeichert und
  * verschwinden spätestens mit dem Effekt, der sie erzeugt hat.
  *
- * @param kind       Block oder Item
- * @param id         Block- bzw. Item-ID, z. B. {@code minecraft:magma_block}
+ * @param kind       Block, Item oder schwebender Text (dreht sich immer zum Betrachter)
+ * @param id         Block-Zustand bzw. Item-ID, z. B. {@code minecraft:magma_block}; bei Text der Inhalt
+ *                   mit §-Farbcodes
  * @param transform  Anfangslage
  * @param centered   nur Blöcke: um die Position zentriert statt an der Blockecke
  * @param glowColor  Leuchtumriss in dieser Farbe oder {@code null}
@@ -18,7 +19,7 @@ import de.xmassmp.util.Rgb;
 public record DisplaySpec(Kind kind, String id, DisplayTransform transform, boolean centered, Rgb glowColor,
                           int brightness) {
 
-    public enum Kind { BLOCK, ITEM }
+    public enum Kind { BLOCK, ITEM, TEXT }
 
     public DisplaySpec {
         if (id == null || id.isBlank()) {
@@ -38,6 +39,11 @@ public record DisplaySpec(Kind kind, String id, DisplayTransform transform, bool
 
     public static DisplaySpec item(String itemId) {
         return new DisplaySpec(Kind.ITEM, itemId, DisplayTransform.IDENTITY, true, null, -1);
+    }
+
+    /** Schwebender Text mit §-Farbcodes. */
+    public static DisplaySpec text(String legacyText) {
+        return new DisplaySpec(Kind.TEXT, legacyText, DisplayTransform.IDENTITY, true, null, 15);
     }
 
     public DisplaySpec transform(DisplayTransform newTransform) {

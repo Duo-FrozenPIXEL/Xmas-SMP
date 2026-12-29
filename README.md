@@ -4,7 +4,7 @@ Server-Mod/Plugin für den Xmas-SMP: fünf magische Kristalle (Feuer, Erde, Wind
 
 Spieler brauchen **keinen Client-Mod**: Der Server liefert das Ressourcenpaket aus, alle Items sind Vanilla-Items mit Custom-Model-Data.
 
-> **Stand:** Grundgerüst. Kern, Event-System, Admin-Befehle und Ressourcenpaket sind fertig. Kräfte, Energie-Regeln, Trader und Admin-GUI folgen (siehe [`todo.md`](todo.md)).
+> **Stand 1.0.0 (Fabric, 1.21.11):** Kristalle mit allen 25 Kräften, Energie, Items, Repair-Totem, Events, Admin-GUI und Ressourcenpaket sind fertig. Offen sind Paper/NeoForge, neuere Minecraft-Versionen und der Christmas-Twist (siehe [`todo.md`](todo.md)).
 
 > **Benutzen und testen:** Die ausführliche Schritt-für-Schritt-Anleitung (Testserver aufsetzen, alle Funktionen, kompletter Testplan, automatische Tests, Fehlersuche) steht in [`ANLEITUNG.md`](ANLEITUNG.md).
 
@@ -30,7 +30,7 @@ Java 21.
 ## Spielen
 
 - Wer noch keinen Kristall hat, bekommt beim ersten Betreten einen zufälligen – auch wer später einsteigt. Er ist seelengebunden: Er lässt sich nicht droppen, einlagern oder beim Tod verlieren.
-- Jeder Kristall hat eine **Primär**- und eine **Sekundärkraft** (Tier 1) und eine **Ultimate** (Tier 2), dazu Passive. Ohne Client-Mod: **F** = Primär, **Schleichen + F** = Sekundär, **Schleichen + Rechtsklick** mit dem Kristall in der Haupthand = Ultimate.
+- Jeder Kristall hat eine **Primär**- und eine **Sekundärkraft** (Tier 1) und eine **Ultimate** (Tier 2), dazu zwei Passive. `/kristall` erklärt die eigenen, die [Anleitung](ANLEITUNG.md#75-steuerung) alle 25. Ohne Client-Mod: **F** = Primär, **Schleichen + F** = Sekundär, **Schleichen + Rechtsklick** mit dem Kristall in der Haupthand = Ultimate.
 - Die Actionbar zeigt alle drei Fähigkeiten (bereit ✔, Cooldown in Sekunden, gesperrt `T2`, zu wenig Energie `✦3`, zerbrochen ✖) und die Energie ✦.
 
 ### Energie
@@ -58,8 +58,8 @@ Rezepte stehen in `config.jsonc` unter `recipes` und lassen sich ohne Neubau än
 
 - Das Repair Kit wird auf den Boden gestellt. **Global läuft höchstens ein Totem.** Die Koordinaten gehen per Chat und Titel an alle.
 - Wer in den ersten 30 s im Kreis (15 Blöcke, Partikelring) steht, nimmt teil. Nach **10 Minuten** zerbricht das Totem, dann bekommen alle verbliebenen Teilnehmer mit weniger als 5 Energie genau 5 – auch von 0.
-- Wer den Kreis verlässt, stirbt oder sich ausloggt, scheidet aus. Der Kreis ist kein Schutzschild.
-- Gegner können das Totem in **festen 10 Sekunden** abbauen (Werkzeug und Effizienz egal; TNT, Kolben und Feuer wirken nicht). Loslassen oder Wegschauen setzt den Countdown zurück. Wird es zerstört, bekommt niemand Energie.
+- Ein Partikelring zeigt die Grenze. Wer den Kreis verlässt (Prüfung jeden Tick), stirbt oder sich ausloggt, scheidet aus. Der Kreis ist kein Schutzschild.
+- Gegner können das Totem in **festen 20 Sekunden** abbauen – als Game-Show mit Countdown von 10 bis 1 (Werkzeug und Effizienz egal; TNT, Kolben und Feuer wirken nicht). Loslassen oder Wegschauen setzt den Countdown zurück. Wird es zerstört, bekommt niemand Energie.
 
 ### Optionaler Client-Mod (Tasten)
 
@@ -141,7 +141,8 @@ Zahlen: Linksklick +1, Rechtsklick −1, mit Shift ×5 (Multiplikatoren in Schri
 | `energy.minStrength` | Fähigkeitsstärke bei niedrigster Energie (steigt bis 1.0 bei `max`) |
 | `energyBottle.*` | Ladezeit, Mindest-Rest-Energie, Kampfsperre, Trink-Pause |
 | `upgrader.enabled`, `trader.*` | Upgrader an/aus; Händler: Tier/Energie behalten, Wartezeit |
-| `totem.*` | Radius, Dauer, Ziel-Energie, Abbauzeit, Teilnahmefenster, Koordinaten ansagen |
+| `totem.*` | Radius, Dauer, Ziel-Energie, Countdown (`breakSeconds`) und Show-Zuschlag (`suspenseSeconds`), Teilnahmefenster, Koordinaten ansagen |
+| `abilities.<id>` | Cooldown, Schaden, Radius, Dauer … jeder Kraft; `common` = gemeinsame Regeln |
 | `recipes.<id>` | Rezepte (`pattern` + `key`), `gem_fragments.count` |
 | `controls.swapHandsActivates` | F / Schleichen + F lösen Fähigkeiten aus statt die Hände zu tauschen |
 | `controls.sneakUseUltimate`, `clientKeys`, `tier2TabColor` | Ultimate per Schleichen + Rechtsklick, Tasten aus dem Client-Mod, gelber Tab-Name für Tier 2 |

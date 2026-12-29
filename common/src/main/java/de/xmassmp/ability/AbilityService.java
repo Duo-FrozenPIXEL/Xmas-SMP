@@ -7,6 +7,7 @@ import de.xmassmp.effect.EffectEngine;
 import de.xmassmp.platform.PlayerHandle;
 import de.xmassmp.player.PlayerData;
 
+import java.util.function.BiConsumer;
 import java.util.function.DoubleSupplier;
 import java.util.function.IntUnaryOperator;
 import java.util.function.LongSupplier;
@@ -21,9 +22,10 @@ public final class AbilityService {
 
     /**
      * {@code BROKEN}: Kristall ohne Energie, alle aktiven Fähigkeiten ruhen. {@code LOW_ENERGY}: zu
-     * wenig Energie für diesen Slot (bei 1–2 Energie gibt es nur die Primärkraft).
+     * wenig Energie für diesen Slot (bei 1–2 Energie gibt es nur die Primärkraft). {@code REJECTED}: Die Kraft
+     * selbst hat abgelehnt, siehe {@link ActiveAbility#problem}.
      */
-    public enum Result { ACTIVATED, DISABLED, LOCKED, BROKEN, LOW_ENERGY, ON_COOLDOWN }
+    public enum Result { ACTIVATED, DISABLED, LOCKED, BROKEN, LOW_ENERGY, ON_COOLDOWN, REJECTED }
 
     private final Supplier<XmasConfig> config;
     private final EffectEngine effects;
@@ -31,6 +33,7 @@ public final class AbilityService {
     private final DoubleSupplier eventCooldownMultiplier;
     private final ToDoubleFunction<PlayerData> strength;
     private final IntUnaryOperator requiredEnergy;
+    private BiConsumer<PlayerHandle, String> onRejected = (player, message) -> { };
 
     /**
      * @param strength Energie-Stärke eines Spielers; 0 schaltet seine Fähigkeiten ab
@@ -54,10 +57,16 @@ public final class AbilityService {
         this.strength = strength;
     }
 
+    /** Empfänger der Meldungen aus {@link ActiveAbility#problem}, z. B. die Actionbar. */
+    public void setRejectionHandler(BiConsumer<PlayerHandle, String> handler) {
+        this.onRejected = handler;
+    }
+
     public Result tryActivate(PlayerHandle player, PlayerData data, Crystal crystal, ActiveAbility ability) {
         XmasConfig cfg = config.get();
         XmasConfig.CrystalSettings settings = cfg.crystal(crystal.id());
         if (!cfg.general.enabled || !cfg.general.abilitiesEnabled || !settings.enabled
+                || !cfg.abilityEnabled(ability.id())
                 || !crystal.id().equals(data.crystalId())) {
             return Result.DISABLED;
         }
@@ -75,8 +84,14 @@ public final class AbilityService {
         if (data.isOnCooldown(ability.id(), now)) {
             return Result.ON_COOLDOWN;
         }
+        AbilityContext context = new AbilityContext(player, data, crystal, effects, settings.damageMultiplier, power);
+        String problem = ability.problem(context);
+        if (problem != null) {
+            onRejected.accept(player, problem);
+            return Result.REJECTED;
+        }
         data.setCooldownUntil(ability.id(), now + effectiveCooldownMillis(ability, settings));
-        ability.activate(new AbilityContext(player, data, crystal, effects, settings.damageMultiplier, power));
+        ability.activate(context);
         return Result.ACTIVATED;
     }
 

@@ -286,10 +286,13 @@ public final class AdminGui {
                 List.of("totem", "durationMinutes"), page));
         b.set(1, 4, intValue(viewer, "minecraft:glowstone_dust", "Ziel-Energie", cfg.totem.restoreTo,
                 List.of("totem", "restoreTo"), page));
-        b.set(1, 5, intValue(viewer, "minecraft:netherite_pickaxe", "Abbauzeit (s)", cfg.totem.breakSeconds,
-                List.of("totem", "breakSeconds"), page));
+        b.set(1, 5, intValue(viewer, "minecraft:netherite_pickaxe", "Countdown ab", cfg.totem.breakSeconds,
+                List.of("totem", "breakSeconds"), page, "§7Zahl, von der heruntergezählt wird"));
         b.set(1, 6, intValue(viewer, "minecraft:lead", "Teilnahme-Fenster (s)", cfg.totem.joinSeconds,
                 List.of("totem", "joinSeconds"), page));
+        b.set(1, 8, intValue(viewer, "minecraft:note_block", "Show-Zuschlag (s)", cfg.totem.suspenseSeconds,
+                List.of("totem", "suspenseSeconds"), page,
+                "§7Abbauen dauert insgesamt " + (cfg.totem.breakSeconds + cfg.totem.suspenseSeconds) + " s"));
         Optional<String> running = totemStatus.get();
         b.set(1, 7, running.isPresent()
                 ? GuiButton.action("minecraft:tnt", "§cTotem beenden", c -> {

@@ -44,6 +44,11 @@ public interface Platform {
         return TotemHost.UNSUPPORTED;
     }
 
+    /** Zugriff der Kristall-Kräfte auf Lebewesen und Welt. */
+    default CombatHost combatHost() {
+        return CombatHost.unsupported();
+    }
+
     /**
      * Berechnet die Ergebnisfelder aller offenen Werkbänke und 2×2-Felder neu, z. B. nachdem eine
      * Energy Bottle verbraucht wurde, damit keine Kopie mehr ein Ergebnis anzeigt.

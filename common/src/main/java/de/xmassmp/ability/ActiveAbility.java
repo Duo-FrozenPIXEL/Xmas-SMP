@@ -9,5 +9,15 @@ public non-sealed interface ActiveAbility extends Ability {
      */
     int slot();
 
+    /**
+     * Letzte Prüfung vor dem Auslösen, z. B. „kein Ziel im Blick“. Bei einer Meldung startet weder die
+     * Kraft noch der Cooldown.
+     *
+     * @return Meldung für den Spieler oder {@code null}, wenn alles passt
+     */
+    default String problem(AbilityContext context) {
+        return null;
+    }
+
     void activate(AbilityContext context);
 }

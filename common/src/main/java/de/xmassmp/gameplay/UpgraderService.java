@@ -90,7 +90,7 @@ public final class UpgraderService implements PlayerListener {
     static EffectTimeline upgradeEffect(Rgb color, Rgb accent) {
         ParticleSpec column = ParticleSpec.transition(color, accent, 1.0f);
         ParticleSpec rise = ParticleSpec.of("minecraft:end_rod").speed(0.02);
-        ParticleSpec flash = ParticleSpec.of("minecraft:flash");
+        ParticleSpec flash = ParticleSpec.flash(color);
         ParticleSpec totem = ParticleSpec.of("minecraft:totem_of_undying").count(40).spread(0.4).speed(0.6);
         ParticleSpec ring = ParticleSpec.dust(color, 1.3f);
         ParticleSpec sparks = ParticleSpec.of("minecraft:firework").count(2).spread(1.2, 0.2, 1.2).speed(0.02);

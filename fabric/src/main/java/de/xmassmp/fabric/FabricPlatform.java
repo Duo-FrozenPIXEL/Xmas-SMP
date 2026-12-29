@@ -4,6 +4,7 @@ import de.xmassmp.XmasCore;
 import de.xmassmp.effect.EffectSink;
 import de.xmassmp.event.EventHost;
 import de.xmassmp.gui.GuiHost;
+import de.xmassmp.platform.CombatHost;
 import de.xmassmp.platform.Platform;
 import de.xmassmp.platform.PlayerHandle;
 import de.xmassmp.platform.TotemHost;
@@ -37,6 +38,7 @@ final class FabricPlatform implements Platform {
     private final FabricEffectSink effectSink;
     private final FabricEventHost eventHost;
     private final FabricGuiHost guiHost;
+    private final FabricCombatHost combatHost;
     private final Map<UUID, FabricPlayerHandle> handles = new ConcurrentHashMap<>();
     private final Map<WorldRef, ServerLevel> levels = new ConcurrentHashMap<>();
 
@@ -61,6 +63,7 @@ final class FabricPlatform implements Platform {
         this.effectSink = new FabricEffectSink(this, slf4j);
         this.eventHost = new FabricEventHost(server);
         this.guiHost = new FabricGuiHost(server, this.logger);
+        this.combatHost = new FabricCombatHost(this);
     }
 
     MinecraftServer server() {
@@ -95,6 +98,11 @@ final class FabricPlatform implements Platform {
     @Override
     public GuiHost guiHost() {
         return guiHost;
+    }
+
+    @Override
+    public CombatHost combatHost() {
+        return combatHost;
     }
 
     @Override

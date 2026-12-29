@@ -11,9 +11,11 @@ import eu.pb4.polymer.virtualentity.api.attachment.ChunkAttachment;
 import eu.pb4.polymer.virtualentity.api.elements.BlockDisplayElement;
 import eu.pb4.polymer.virtualentity.api.elements.DisplayElement;
 import eu.pb4.polymer.virtualentity.api.elements.ItemDisplayElement;
+import eu.pb4.polymer.virtualentity.api.elements.TextDisplayElement;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Brightness;
+import net.minecraft.world.entity.Display;
 import net.minecraft.world.item.ItemStack;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -35,9 +37,11 @@ final class FabricDisplay implements DisplayHandle {
     FabricDisplay(ServerLevel level, Vec3 position, DisplaySpec spec) {
         this.anchor = new net.minecraft.world.phys.Vec3(position.x(), position.y(), position.z());
         this.centerBlock = spec.kind() == DisplaySpec.Kind.BLOCK && spec.centered();
-        this.element = spec.kind() == DisplaySpec.Kind.BLOCK
-                ? new BlockDisplayElement(BuiltInRegistries.BLOCK.getValue(McIds.parse(spec.id())).defaultBlockState())
-                : new ItemDisplayElement(itemStack(spec.id()));
+        this.element = switch (spec.kind()) {
+            case BLOCK -> new BlockDisplayElement(BuiltInRegistries.BLOCK.getValue(McIds.parse(spec.id())).defaultBlockState());
+            case ITEM -> new ItemDisplayElement(itemStack(spec.id()));
+            case TEXT -> textElement(spec.id());
+        };
         if (spec.glowColor() != null) {
             element.setGlowing(true);
             element.setGlowColorOverride(spec.glowColor().value());
@@ -70,6 +74,13 @@ final class FabricDisplay implements DisplayHandle {
     }
 
     @Override
+    public void text(String legacyText) {
+        if (!removed && element instanceof TextDisplayElement text) {
+            text.setText(FabricText.legacy(legacyText));
+        }
+    }
+
+    @Override
     public void remove() {
         if (!removed) {
             removed = true;
@@ -95,6 +106,14 @@ final class FabricDisplay implements DisplayHandle {
         element.setTranslation(translation);
         element.setScale(scale);
         element.setLeftRotation(rotation);
+    }
+
+    private static TextDisplayElement textElement(String legacyText) {
+        TextDisplayElement text = new TextDisplayElement(FabricText.legacy(legacyText));
+        text.setBillboardMode(Display.BillboardConstraints.CENTER);
+        text.setShadow(true);
+        text.setBackground(0);
+        return text;
     }
 
     /** Eigene Items ({@code xmassmp:<typ>}) mit Modell aus dem Pack, sonst das Vanilla-Item. */

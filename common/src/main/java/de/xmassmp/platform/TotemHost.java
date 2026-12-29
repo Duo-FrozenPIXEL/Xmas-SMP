@@ -4,7 +4,7 @@ import de.xmassmp.util.BlockPos;
 
 /**
  * Setzt und entfernt den Totem-Block des Repair Kits. Der Block ist für Vanilla unzerstörbar
- * (Explosionen, Kolben, Feuer); Abbauen dauert immer {@code totem.breakSeconds}. Fortschritt und
+ * (Explosionen, Kolben, Feuer); Abbauen dauert immer {@code totem.breakSeconds + suspenseSeconds}. Fortschritt und
  * Bruch meldet der Adapter an {@link de.xmassmp.totem.TotemService}.
  */
 public interface TotemHost {

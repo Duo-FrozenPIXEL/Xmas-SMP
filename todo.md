@@ -3,10 +3,10 @@
 Abgeleitet aus `Instructions.md` und einem Abgleich mit dem Texturpack `BlissGemsV4.1-fixed.zip`.
 Entscheidungen des Owners (Stand 2026-10-20) sind unter **0. Festgelegte Entscheidungen** festgehalten.
 Die Spielregeln aus der Recherche-Runde (Energie, Items, Rezepte, Totem, Steuerung) und die Bau-Reihenfolge stehen in **`docs/implementierungsplan.md`**; alle Vorschläge dort hat der Owner am 2026-10-30 übernommen.
-Der ausführliche Kräfte-Entwurf mit allen Zahlen steht in **`docs/kraefte-entwurf.md`** (wartet auf Freigabe).
+Der ausführliche Kräfte-Entwurf mit allen Zahlen steht in **`docs/kraefte-entwurf.md`** (umgesetzt in 1.0.0; aktuelle Werte in `config.default.jsonc`).
 
-**Stand 2026-10-30 – als Nächstes:**
-1. Kräfte-Entwurf freigeben (`docs/kraefte-entwurf.md`, Fragen in Abschnitt 9), dann die 25 Fähigkeiten bauen (Abschnitt 5)
+**Stand 1.0.0 – als Nächstes:**
+1. Aussehen aller Kräfte und der Totem-Show im Client ansehen und feinjustieren (Abschnitt 5)
 2. Testrunde mit echten Spielern auf einem Fabric-Server (Abschnitt 10, „Spieler-Test der neuen Systeme“)
 3. Christmas-Twist-Datei vom Owner (Abschnitt 8)
 
@@ -164,7 +164,7 @@ Ergebnisse mit Quellen und Sicherheit je Aussage: `docs/bliss-original.md`. Die 
 ### 4.1 Kristall-Items
 - [x] Je Kristall: Tier 1 + Tier 2, je 4 Bruchstufen (Modelle/Texturen vorhanden, siehe 1.2) – Item folgt automatisch den Spielerdaten
 - [x] Item-Lore: Kristallname, Tier, Zustand, Energie, Farbcodes passend zur Kristallfarbe
-- [ ] Item-Lore: Fähigkeiten (sobald die Kräfte feststehen, Abschnitt 5)
+- [x] Item-Lore: Fähigkeiten mit Taste, dazu `/kristall`
 - [x] Kristall ist seelengebunden: kann nicht gedroppt/in Kisten gelegt/verloren werden (`crystalItem.soulbound`) – Abgleich jede Sekunde, Kopien in Behältern/Item-Rahmen sind wirkungslos
 - [x] Nur ein Kristall pro Spieler aktiv (Spielerdaten sind die Wahrheit, das Item nur Anzeige)
 - [x] Erster Join → zufälliger aktivierter Kristall mit kleinem Effekt (`crystalItem.giveOnJoin`)
@@ -182,7 +182,7 @@ Ergebnisse mit Quellen und Sicherheit je Aussage: `docs/bliss-original.md`. Die 
 - [x] Energieregeln umbauen (Plan Phase 1): 11 Zustände mit Original-Namen, Schwellen 1/3/5, Zugriff je Energie (0 = keine Aktiven, 1–2 = nur Primär, ab 3 alle), Passive immer, kein Gewinn für Kill eines 0-Energie-Opfers, Energie-Protokoll
 - [x] Energy Bottle (Plan Phase 3): Schleichen + Rechtsklick mit Glasflasche ~5 s halten, Ladebalken am Fadenkreuz, −1 Energie; Rechtsklick auf die Flasche gibt +1 (auch bei 0, auch für andere)
 - [x] Energy Bottle exploit-sicher: Flaschen-Register mit eindeutiger ID, nicht stapelbar, keine Vanilla-Verwendung, Ticks zählt der Server, Prüfung beim Zerlegen je Flasche, `/xmas energy audit`
-- [x] Repair Kit als Totem (Plan Phase 6): 15 Blöcke Radius, 10 Min., danach Energie unter 5 → 5; Verlassen/Tod/Logout = raus; Koordinaten in Chat + Titel; global nur eins; Zerstören in festen 10 s mit Countdown, Sound und Partikeln
+- [x] Repair Kit als Totem (Plan Phase 6): 15 Blöcke Radius, 10 Min., danach Energie unter 5 → 5; Verlassen/Tod/Logout = sofort raus (Prüfung jeden Tick, Partikelring); Koordinaten in Chat + Titel; global nur eins; Zerstören in festen 20 s (Game-Show, Countdown 10 → 1) mit Countdown, Sound und Partikeln
 - [x] ~~Revival-Tome~~ entfällt (Repair Kit holt auch Spieler mit 0 Energie zurück)
 
 ### 4.3 Level-/Tier-System
@@ -209,52 +209,52 @@ Ergebnisse mit Quellen und Sicherheit je Aussage: `docs/bliss-original.md`. Die 
 
 ---
 
-## 5. Kräfte (Entwurf) – jede Kraft hochwertig animiert
+## 5. Kräfte – jede Kraft hochwertig animiert
 
-Kurzfassung. Der ausführliche Entwurf mit Zahlen, Animationsphasen, Partikeln, Sounds und Ultimates steht in `docs/kraefte-entwurf.md` und ersetzt bei Abweichungen diese Liste. Noch keine Kraft ist gebaut.
+Kurzfassung. Der ausführliche Entwurf mit Zahlen, Animationsphasen, Partikeln, Sounds und Ultimates steht in `docs/kraefte-entwurf.md` und ersetzt bei Abweichungen diese Liste. Alle 25 Kräfte sind gebaut (`common/…/power/`), teils unter neuem Namen und mit mehr Umfang als hier skizziert.
 
 Allgemeine Qualitätsanforderungen für **jede** Kraft:
-- [ ] Mehrphasige Animation (Aufladen → Auslösen → Nachklingen), nicht nur ein einzelner Partikel-Burst
-- [ ] Mindestens 2–3 kombinierte Partikeltypen in der Kristallfarbe (`dust`/`dust_color_transition` mit Farbverlauf + thematische Partikel)
-- [ ] Passende Sounds (geschichtet, Pitch-Variation)
-- [ ] Wo sinnvoll Display-Entities (Block-/Item-Display) für 3D-Effekte (Felsbrocken, Ranken, Meteore)
-- [ ] Performance-Budget (max. Partikel pro Tick, Sichtweite), konfigurierbare Qualitätsstufe
-- [ ] Keine Block-Zerstörung durch Fähigkeiten (konfigurierbar), Respekt vor Spawn-/Claim-Schutz
-- [ ] Balancing-Werte komplett in der Config
+- [x] Mehrphasige Animation (Aufladen → Auslösen → Nachklingen), nicht nur ein einzelner Partikel-Burst
+- [x] Mindestens 2–3 kombinierte Partikeltypen in der Kristallfarbe (`dust`/`dust_color_transition` mit Farbverlauf + thematische Partikel)
+- [x] Passende Sounds (geschichtet, Pitch-Variation)
+- [x] Wo sinnvoll Display-Entities (Block-/Item-Display) für 3D-Effekte (Felsbrocken, Ranken, Meteore)
+- [x] Performance-Budget (max. Partikel pro Tick, Sichtweite), konfigurierbare Qualitätsstufe
+- [x] Keine Block-Zerstörung durch Fähigkeiten (konfigurierbar), Respekt vor Spawn-/Claim-Schutz
+- [x] Balancing-Werte komplett in der Config
 
 ### 5.1 Feuer (rot, Strength-Textur)
-- [ ] Passiv T1: Feuerresistenz
-- [ ] Passiv T2: Nahkampftreffer setzen Gegner kurz in Brand
-- [ ] Aktiv 1 – **Flammenstoß**: Sprung, bei Landung expandierender Feuerring (`flame`, `soul_fire_flame`-Akzent, `lava`, Rauch), Schaden + Brand
-- [ ] Aktiv 2 – **Meteor**: Glühender Block-Display fällt aus dem Himmel mit Rauch-/Funkenspur, Einschlag mit Schockwelle und Glut-Partikeln
+- [x] Passiv T1: Feuerresistenz
+- [x] Passiv T2: Nahkampftreffer setzen Gegner kurz in Brand
+- [x] Aktiv 1 – **Flammenstoß**: Sprung, bei Landung expandierender Feuerring (`flame`, `soul_fire_flame`-Akzent, `lava`, Rauch), Schaden + Brand
+- [x] Aktiv 2 – **Meteor**: Glühender Block-Display fällt aus dem Himmel mit Rauch-/Funkenspur, Einschlag mit Schockwelle und Glut-Partikeln
 
 ### 5.2 Erde (orange, Fire-Textur)
-- [ ] Passiv T1: Kein Rückstoß / Resistenz I
-- [ ] Passiv T2: Eile beim Abbauen von Stein/Erze
-- [ ] Aktiv 1 – **Erdbeben**: Wellenförmige Schockwelle, Block-Displays springen aus dem Boden (`block`-Partikel des Untergrunds, `falling_dust`), Gegner werden hochgeworfen + verlangsamt
-- [ ] Aktiv 2 – **Steinwall/Felsbrocken**: Temporärer Wall aus Block-Displays oder geworfener Felsbrocken mit Trümmer-Partikeln
+- [x] Passiv T1: Kein Rückstoß / Resistenz I
+- [x] Passiv T2: Eile beim Abbauen von Stein/Erze
+- [x] Aktiv 1 – **Erdbeben**: Wellenförmige Schockwelle, Block-Displays springen aus dem Boden (`block`-Partikel des Untergrunds, `falling_dust`), Gegner werden hochgeworfen + verlangsamt
+- [x] Aktiv 2 – **Steinwall/Felsbrocken**: Temporärer Wall aus Block-Displays oder geworfener Felsbrocken mit Trümmer-Partikeln
 
 ### 5.3 Wind (weiß, Puff-Textur)
-- [ ] Passiv T1: Kein Fallschaden
-- [ ] Passiv T2: Doppelsprung
-- [ ] Aktiv 1 – **Böe**: Dash nach vorne, Gegner im Kegel werden weggestoßen (`gust`, `cloud`, spiralförmige weiße `dust`-Linien)
-- [ ] Aktiv 2 – **Tornado**: Wandernder Wirbel, zieht Gegner hoch (mehrlagige Partikelspirale, `sweep_attack`, Wind-Sounds)
+- [x] Passiv T1: Kein Fallschaden
+- [x] Passiv T2: Doppelsprung
+- [x] Aktiv 1 – **Böe**: Dash nach vorne, Gegner im Kegel werden weggestoßen (`gust`, `cloud`, spiralförmige weiße `dust`-Linien)
+- [x] Aktiv 2 – **Tornado**: Wandernder Wirbel, zieht Gegner hoch (mehrlagige Partikelspirale, `sweep_attack`, Wind-Sounds)
 
 ### 5.4 Schatten (lila, Astra-Textur)
-- [ ] Passiv T1: Nachtsicht
-- [ ] Passiv T2: In Dunkelheit beim Schleichen unsichtbar / Lebensraub nachts
-- [ ] Aktiv 1 – **Schattenschritt**: Teleport hinter das anvisierte Ziel (`portal`, `squid_ink`, `reverse_portal`, lila Farbverlauf), kurze Spur zwischen Start und Ziel
-- [ ] Aktiv 2 – **Seelenbann**: Dunkle Aura, Blindheit/Dunkelheit für Gegner (`sculk_soul`, `soul`, kreisende Geister-Partikel)
+- [x] Passiv T1: Nachtsicht
+- [x] Passiv T2: In Dunkelheit beim Schleichen unsichtbar / Lebensraub nachts
+- [x] Aktiv 1 – **Schattenschritt**: Teleport hinter das anvisierte Ziel (`portal`, `squid_ink`, `reverse_portal`, lila Farbverlauf), kurze Spur zwischen Start und Ziel
+- [x] Aktiv 2 – **Seelenbann**: Dunkle Aura, Blindheit/Dunkelheit für Gegner (`sculk_soul`, `soul`, kreisende Geister-Partikel)
 
 ### 5.5 Natur (grün, Wealth-Textur)
-- [ ] Passiv T1: Regeneration auf Gras/Laub
-- [ ] Passiv T2: Bonus-Ernte / Glück
-- [ ] Aktiv 1 – **Rankenfessel**: Wurzeln/Ranken (Block-Displays) wachsen um das Ziel und halten es fest (`happy_villager`, `composter`, `spore_blossom_air`)
-- [ ] Aktiv 2 – **Blütenheilung**: Heilkreis für Verbündete (`cherry_leaves`, grüne `dust`-Spiralen, aufsteigende Blüten)
+- [x] Passiv T1: Regeneration auf Gras/Laub
+- [x] Passiv T2: Bonus-Ernte / Glück
+- [x] Aktiv 1 – **Rankenfessel**: Wurzeln/Ranken (Block-Displays) wachsen um das Ziel und halten es fest (`happy_villager`, `composter`, `spore_blossom_air`)
+- [x] Aktiv 2 – **Blütenheilung**: Heilkreis für Verbündete (`cherry_leaves`, grüne `dust`-Spiralen, aufsteigende Blüten)
 
 - [x] „Aktiv 1“ = **Primär**, „Aktiv 2“ = **Sekundär** (beide ab Tier 1) – im Entwurf so übernommen
 - [x] **Ultimate (Tier 2)** für jeden der 5 Kristalle entwerfen → `docs/kraefte-entwurf.md`
-- [ ] Entwurf inkl. Ultimates (`docs/kraefte-entwurf.md`, offene Fragen in Abschnitt 9) mit dem Owner abstimmen, bevor implementiert wird
+- [x] Entwurf inkl. Ultimates (`docs/kraefte-entwurf.md`, offene Fragen in Abschnitt 9) – vom Owner beauftragt und umgesetzt
 
 ---
 

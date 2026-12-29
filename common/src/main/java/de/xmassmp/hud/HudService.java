@@ -27,6 +27,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.function.IntUnaryOperator;
 import java.util.function.LongSupplier;
@@ -60,6 +61,7 @@ public final class HudService implements PlayerListener {
     private final Map<UUID, Flash> flashes = new HashMap<>();
     /** Fähigkeiten je Spieler, die beim letzten Tick noch im Cooldown waren. */
     private final Map<UUID, Set<String>> cooling = new HashMap<>();
+    private BiPredicate<UUID, String> recastReady = (player, ability) -> false;
     private long tick;
 
     public HudService(Platform platform, CrystalRegistry crystals, AbilityRegistry abilities, PlayerDataStore players,
@@ -109,6 +111,11 @@ public final class HudService implements PlayerListener {
                 player.sendActionBar(line(data, crystal.get(), now));
             }
         }
+    }
+
+    /** @param handler Kann die Kraft gerade ein zweites Mal ausgelöst werden? Zeigt dann {@code ↻}. */
+    public void setRecastIndicator(BiPredicate<UUID, String> handler) {
+        this.recastReady = handler;
     }
 
     /** Hängt einen Zusatz an die HUD-Zeile jedes Spielers an (leer = nichts). */
@@ -162,6 +169,9 @@ public final class HudService implements PlayerListener {
         int needed = requiredEnergy.applyAsInt(slot);
         if (data.energy() < needed) {
             return "§8" + icon + " §c✦" + needed;
+        }
+        if (recastReady.test(data.uuid(), ability.get().id())) {
+            return "§f" + icon + " §e↻";
         }
         long remaining = data.remainingCooldownMillis(ability.get().id(), now);
         if (remaining > 0) {

@@ -39,7 +39,8 @@ Bevor du testest, musst du wissen, was überhaupt fertig ist. Sonst meldest du f
 | Rezepte | Upgrader, Kristall-Händler, Repair Kit, Splitter – in der Config änderbar |
 | Upgrader | Tier 1 → Tier 2 mit Animation, gelber Name in der Tab-Liste |
 | Kristall-Händler | GUI mit freier Kristallwahl |
-| Repair-Totem | Aufstellen, Teilnahme, Ausscheiden, Belohnung, Abbau in festen 10 s |
+| Repair-Totem | Aufstellen, Teilnahme, Ausscheiden (sofort), Belohnung, Partikelring als Grenze, Abbau als Game-Show (Countdown 10 → 1 in 20 s) |
+| Kräfte | 25 Kräfte: je Kristall Primär, Sekundär, Ultimate (Tier 2) und zwei Passive; alle Werte in der Config; Übersicht im Spiel mit `/kristall` |
 | HUD | Actionbar mit drei Fähigkeits-Slots, Energie, Totem-Anzeige |
 | Admin | `/xmas`-Befehle, Admin-GUI, Audit-Log, Reload |
 | Kreativ-Tab | Tab „Xmas-SMP“ mit allen Kristallen (Tier 1/2, alle Zustände) und Hilfs-Items; Energy Bottle nur für OPs |
@@ -48,12 +49,7 @@ Bevor du testest, musst du wissen, was überhaupt fertig ist. Sonst meldest du f
 
 ### Noch NICHT fertig (kein Fehler, wenn es fehlt)
 
-- **Es gibt noch keine einzige Kristall-Kraft** (weder aktiv noch passiv). Der Entwurf steht in `docs/kraefte-entwurf.md`. Folgen davon:
-  - Das HUD zeigt bei allen drei Slots das Icon in Grau mit einem Strich: `[Icon] –`.
-  - **F tauscht ganz normal die Hände**, weil der Kristall keine aktiven Kräfte hat (so gewollt, `AbilityControls#onSwapHands`).
-  - **Schleichen + Rechtsklick mit dem eigenen Kristall** zeigt in der Actionbar: `Die Ultimate gibt es noch nicht.`
-  - Die Client-Mod-Tasten zeigen `Die Primärkraft gibt es noch nicht.` / `Die Sekundärkraft …` / `Die Ultimate …`.
-  - Der Event-Modifikator `cooldown_multiplier` ist eingebaut, aber im Spiel noch nicht sichtbar (keine Cooldowns ohne Kräfte).
+- Kräfte und Totem-Show sind auf einem echten 1.21.11-Server mit Test-Bots gelaufen, das **Aussehen im Minecraft-Client muss noch ein Mensch beurteilen** (Farben, Größen, Lautstärke).
 - Paper und NeoForge: nur geplant (`paper/README.md`, `neoforge/README.md`).
 - Minecraft 26.x: geplant, aktuell wird nur 1.21.11 gebaut.
 - Christmas-Twist: wartet auf die Datei vom Owner.
@@ -82,8 +78,8 @@ Es gibt zwei JARs:
 
 | Datei | Wohin | Pflicht? |
 |---|---|---|
-| `xmas-smp-fabric-0.9.0.jar` | `mods/` des **Servers** | ja |
-| `xmas-smp-client-0.9.0.jar` | `mods/` des **Clients** | nein, nur für eigene Tasten |
+| `xmas-smp-fabric-1.0.0.jar` | `mods/` des **Servers** | ja |
+| `xmas-smp-client-1.0.0.jar` | `mods/` des **Clients** | nein, nur für eigene Tasten |
 
 ### Weg A: aus der GitHub-CI herunterladen (empfohlen)
 
@@ -94,7 +90,7 @@ Es gibt zwei JARs:
    - `xmas-smp-fabric-1.21.11` → enthält das Server-JAR
    - `xmas-smp-client-1.21.11` → enthält das Client-JAR
    - `resourcepack` → enthält `Xmas-SMP-resourcepack.zip` (nur nötig, wenn du das Pack selbst hostest, siehe [5.3](#53-variante-c-pack-selbst-hosten))
-5. ZIPs entpacken. Im Fabric-Artefakt liegen ggf. zwei Dateien: `xmas-smp-fabric-0.9.0.jar` und `xmas-smp-fabric-0.9.0-sources.jar`. **Nimm die ohne `-sources`.**
+5. ZIPs entpacken. Im Fabric-Artefakt liegen ggf. zwei Dateien: `xmas-smp-fabric-1.0.0.jar` und `xmas-smp-fabric-1.0.0-sources.jar`. **Nimm die ohne `-sources`.**
 
 Einen Lauf von Hand starten: Actions → Build → **Run workflow** (der Workflow hat `workflow_dispatch`).
 
@@ -116,8 +112,8 @@ Unter Windows statt `./gradlew` → `gradlew.bat`.
 
 Ergebnis:
 
-- `fabric/build/libs/xmas-smp-fabric-0.9.0.jar`
-- `client/build/libs/xmas-smp-client-0.9.0.jar`
+- `fabric/build/libs/xmas-smp-fabric-1.0.0.jar`
+- `client/build/libs/xmas-smp-client-1.0.0.jar`
 
 Der Build braucht Internetzugriff auf `maven.fabricmc.net`, `maven.nucleoid.xyz` und Maven Central. Ohne Zugriff auf Fabric baut nur der Kern (siehe [Abschnitt 10](#10-automatische-tests-entwickler)).
 
@@ -145,7 +141,7 @@ In den Ordner `mods/` (wird beim ersten Start angelegt, sonst selbst anlegen):
 ```
 mods/
 ├── fabric-api-0.139.4+1.21.11.jar      ← von https://modrinth.com/mod/fabric-api (Version für 1.21.11)
-└── xmas-smp-fabric-0.9.0.jar           ← aus Abschnitt 3
+└── xmas-smp-fabric-1.0.0.jar           ← aus Abschnitt 3
 ```
 
 **Nicht** den Client-Mod auf den Server legen (er hat `"environment": "client"` und würde ignoriert, gehört aber nicht dorthin).
@@ -166,7 +162,7 @@ Empfohlene Werte für einen Testserver (Datei entsteht beim ersten Start):
 
 > **Zwei Spieler auf einem PC:** Mit `online-mode=false` kannst du mit zwei Offline-Konten (z. B. über den Prism Launcher) gleichzeitig auf den Server. **Nur lokal/LAN** verwenden und den Port nicht ins Internet freigeben – im Offline-Modus kann sich jeder als jeder ausgeben.
 
-> **Kreativmodus verfälscht Tests:** Im Kreativmodus kann man keine Energie abfüllen (gewollt), das Totem bricht sofort statt nach 10 s, und man stirbt nicht. Admin-Befehle gehen in jedem Modus, Spielfunktionen bitte immer im **Überlebensmodus** testen.
+> **Kreativmodus verfälscht Tests:** Im Kreativmodus kann man keine Energie abfüllen (gewollt), das Totem bricht sofort statt nach 20 s, und man stirbt nicht. Admin-Befehle gehen in jedem Modus, Spielfunktionen bitte immer im **Überlebensmodus** testen.
 
 ### 4.4 Server starten
 
@@ -176,7 +172,7 @@ java -Xmx2G -jar fabric-server-mc.1.21.11-loader.0.18.1-launcher.1.1.0.jar nogui
 
 **Erwartung im Log (`logs/latest.log`):**
 
-- Fabric listet die geladenen Mods, darunter `xmassmp 0.9.0`, `fabric-api`, `polymer-*`, `sgui`, `fabric-permissions-api-v0`.
+- Fabric listet die geladenen Mods, darunter `xmassmp 1.0.0`, `fabric-api`, `polymer-*`, `sgui`, `fabric-permissions-api-v0`.
 - Eine Zeile vom Logger `Xmas-SMP`: `Xmas-SMP gestartet (5 Kristalle)`.
 - **Keine** Zeilen mit `ERROR` vom Logger `Xmas-SMP`.
 
@@ -280,7 +276,7 @@ require-resource-pack=true
 1. Fabric Loader für **1.21.11** auf dem Client installieren (Installer von <https://fabricmc.net/use/installer/>) und im Launcher das Fabric-Profil wählen.
 2. In `.minecraft/mods/` legen:
    - `fabric-api-0.139.4+1.21.11.jar`
-   - `xmas-smp-client-0.9.0.jar`
+   - `xmas-smp-client-1.0.0.jar`
 3. Spiel starten. Unter **Optionen → Steuerung → Tastenbelegung** gibt es die Kategorie **Xmas-SMP** mit:
 
 | Fähigkeit | Standardtaste |
@@ -348,9 +344,11 @@ Aufbau: `[Icon Primär] Status   [Icon Sekundär] Status   [Icon Ultimate] Statu
 | `T2` | braucht Tier 2 |
 | `✦3` (rot) | zu wenig Energie, braucht 3 |
 | `✖` (rot) | Kristall zerbrochen (0 Energie) |
-| `–` (grau) | Fähigkeit gibt es noch nicht (**aktuell bei allen drei Slots**) |
+| `↻` (gelb) | nochmal drücken: die Kraft hat gerade eine zweite Stufe |
+| `–` (grau) | Kraft in der Config abgeschaltet |
 | `✦ 5/10` | Energie; rot, wenn zerbrochen |
-| `⚠ Totem 7` | das Totem, in dessen Kreis du stehst, wird abgebaut; noch 7 s |
+| `⚠ Totem 7` | das Totem, in dessen Kreis du stehst, wird abgebaut; Stand des Countdowns |
+| `⚠ Rand!` | du stehst kurz vor der Grenze des Totem-Kreises |
 
 Kurze Rückmeldungen (z. B. Fehlermeldungen) überdecken das HUD für 2 Sekunden. Aktualisierung alle 10 Ticks (`hud.updateTicks`).
 
@@ -362,7 +360,67 @@ Kurze Rückmeldungen (z. B. Fehlermeldungen) überdecken das HUD für 2 Sekunden
 | Sekundärkraft | **Schleichen + F** | **G** |
 | Ultimate (nur Tier 2) | **Schleichen + Rechtsklick** mit dem eigenen Kristall in der Haupthand | **V** |
 
-Solange es keine Kräfte gibt: F tauscht normal die Hände, siehe [Abschnitt 1](#noch-nicht-fertig-kein-fehler-wenn-es-fehlt).
+`/kristall` (für alle Spieler) zeigt die Kräfte des eigenen Kristalls mit Taste, Cooldown und Beschreibung. Die Namen stehen auch auf dem Kristall-Item.
+
+Alle Zahlen gelten bei voller Energie und stehen in `config.jsonc` unter `abilities`.
+
+**Feuer**
+
+| Kraft | Slot | Cooldown | Wirkung |
+|---|---|---|---|
+| **Phönixsprung** | Primär | 18 s | Mit Feuerschwingen abheben, bei der Landung explodiert ein Feuerring. Nochmal: Sturzflug. |
+| **Komet** | Sekundär | 40 s | Ein Komet schlägt im Fadenkreuz ein. Nochmal: Sein Kern rast als Bumerang zu dir zurück. |
+| **Inferno-Sonne** | Ultimate (Tier 2) | 180 s | Eine Sonne mit Planeten verbrennt Gegner in Sichtlinie und kollabiert zur Supernova. |
+| **Glutherz** | Passiv | – | Feuer und Lava können dir nichts anhaben. |
+| **Glutklinge** | Passiv (Tier 2) | – | Nahkampftreffer setzen Gegner in Brand. |
+
+**Erde**
+
+| Kraft | Slot | Cooldown | Wirkung |
+|---|---|---|---|
+| **Kettenbeben** | Primär | 18 s | Schockwelle; jeder Getroffene löst ein eigenes Nachbeben aus. Springen weicht aus. |
+| **Felsorbit** | Sekundär | 40 s | Drei Felsen umkreisen dich und blocken je einen Schlag. Nochmal: einen Felsen werfen. |
+| **Titanenfaust** | Ultimate (Tier 2) | 180 s | Über dir formt sich eine Steinfaust und zerschmettert den Boden; Säulen brechen hervor. |
+| **Standfest** | Passiv | – | Du nimmst nur halben Rückstoß. |
+| **Bergmannsblut** | Passiv (Tier 2) | – | Stein und Erz abbauen gibt Eile. |
+
+**Wind**
+
+| Kraft | Slot | Cooldown | Wirkung |
+|---|---|---|---|
+| **Echo-Böe** | Primär | 15 s | Sturmsprung nach vorn, der Gegner wegfegt. Nochmal: zurück zu deinem Windecho. |
+| **Lenk-Tornado** | Sekundär | 40 s | Ein Tornado, den du mit deinem Blick steuerst. In Glut wird er zum Feuertornado. |
+| **Sturmauge** | Ultimate (Tier 2) | 180 s | Reißt alle unter freiem Himmel in die Luft und schmettert sie zu Boden. |
+| **Federleicht** | Passiv | – | Kein Fallschaden. |
+| **Doppelsprung** | Passiv (Tier 2) | – | Leertaste doppelt tippen: ein zweiter Sprung in der Luft. |
+
+**Schatten**
+
+| Kraft | Slot | Cooldown | Wirkung |
+|---|---|---|---|
+| **Schattenschritt** | Primär | 18 s | Hinter das Ziel springen. Zurück bleibt ein Trugbild, das bei Berührung explodiert. |
+| **Seelenketten** | Sekundär | 40 s | Kettet Gegner an deinen Seelenanker. Bleiben heißt ausbluten, Losreißen tut weh. |
+| **Nachtfall** | Ultimate (Tier 2) | 180 s | Schattendomäne: Du bist unsichtbar und springst dreimal frei; jeder Sprung setzt ein Seelenmal. |
+| **Nachtauge** | Passiv | – | Du siehst im Dunkeln. |
+| **Schattenmantel** | Passiv (Tier 2) | – | Schleichen im Dunkeln macht unsichtbar. |
+
+**Natur**
+
+| Kraft | Slot | Cooldown | Wirkung |
+|---|---|---|---|
+| **Rankenwurf** | Primär | 18 s | Auf Gegner: fesselt sie. Auf Blöcke: Ranke als Enterhaken, der dich hinzieht. |
+| **Lotusgarten** | Sekundär | 45 s | Ein Lotus heilt dich und Verbündete; am Ende platzt er auf und stößt Gegner fort. |
+| **Weltenbaum** | Ultimate (Tier 2) | 180 s | Ein Baum heilt Verbündete und schlägt mit Wurzeln zu. Gegner können ihn fällen. |
+| **Wurzelkraft** | Passiv | – | Regeneration auf Gras, Moos und Laub. |
+| **Reiche Ernte** | Passiv (Tier 2) | – | Glück, und Ernten verdoppeln sich manchmal. |
+
+**Fairness-Regeln für alle Kräfte**
+
+- Ohne Rüstung macht eine normale Kraft höchstens 5 Herzen, eine Ultimate höchstens 7,5 Herzen gegen dasselbe Ziel – inklusive zweitem Druck und Nachbrennen. Ein Test prüft das.
+- Fesseln und Betäubungen wirken innerhalb von 6 s beim zweiten Mal nur halb, beim dritten Mal gar nicht.
+- Ultimates kündigen sich im Umkreis von 48 Blöcken an. Wer den Anwender beim Aufladen für 3 Herzen trifft, bricht sie ab (halber Cooldown).
+- Teammitglieder, Haustiere, Dorfbewohner und Spieler im Kreativmodus werden nie getroffen, friedliche Tiere nur mit `hitPassiveMobs`.
+- Kräfte zerstören keine Blöcke.
 
 ### 7.6 Energie-Regeln
 
@@ -377,7 +435,7 @@ Solange es keine Kräfte gibt: F tauscht normal die Hände, siehe [Abschnitt 1](
 
 Als Kill zählt auch, wenn du jemanden schlägst und er danach z. B. durch Fallschaden stirbt (Minecraft-„Kill-Credit“).
 
-Zugriff nach Energie (`energy.access`): **0** = keine aktiven Kräfte · **1–2** = nur Primär · **ab 3** = Primär + Sekundär, mit Tier 2 auch Ultimate. Passive wirken immer (sobald es welche gibt).
+Zugriff nach Energie (`energy.access`): **0** = keine aktiven Kräfte · **1–2** = nur Primär · **ab 3** = Primär + Sekundär, mit Tier 2 auch Ultimate. Passive wirken immer.
 
 ### 7.7 Energy Bottle
 
@@ -572,11 +630,12 @@ Händler in die Haupthand, **Rechtsklick** → Truhen-GUI `Kristall-Händler ›
 2. Alle Spieler bekommen einen Titel `✚ Repair-Totem` mit Koordinaten und eine Chat-Nachricht.
 3. **Teilnehmer** ist, wer in den **ersten 30 Sekunden** im Kreis steht (Radius **15 Blöcke** waagrecht, ±15 Blöcke senkrecht, gleiche Dimension). Chat: `Du nimmst am Repair-Totem teil.`
 4. Nach **10 Minuten** zerfällt das Totem. Alle verbliebenen Teilnehmer mit **weniger als 5** Energie bekommen **genau 5** (auch von 0). Wer schon ≥ 5 hat, bekommt nichts.
-5. Ausscheiden: Kreis verlassen, sterben, ausloggen. Der Kreis ist **kein** Schutzschild.
-6. Ankündigungen bei noch 5 min, 1 min, 30 s, 10 s.
-7. **Global läuft höchstens ein Totem.**
+5. **Die Grenze** zeigt ein leuchtender Partikelring, der dem Gelände folgt. Am Rand warnt das HUD (`⚠ Rand!`).
+6. Ausscheiden: Kreis verlassen (wird **jeden Tick** geprüft, also sofort), sterben, ausloggen. Nur während der ersten 30 Sekunden darf man noch einmal hinein. Der Kreis ist **kein** Schutzschild.
+7. Ankündigungen bei noch 5 min, 1 min, 30 s, 10 s.
+8. **Global läuft höchstens ein Totem.**
 
-**Zerstören:** Jeder kann das Totem abbauen – es dauert **fest 10 Sekunden**, egal mit welchem Werkzeug, Effizienz oder Eile. Loslassen, Wegschauen oder Sterben setzt den Countdown zurück. TNT, Kolben und Feuer wirken nicht. Beim ersten Schlag: Chat `⚠ Das Repair-Totem bei … wird angegriffen!` (höchstens alle 10 s). Wird es zerstört, bekommt **niemand** Energie und das Kit ist verloren.
+**Zerstören:** Jeder kann das Totem abbauen – es dauert **fest 20 Sekunden** (`breakSeconds` + `suspenseSeconds`), egal mit welchem Werkzeug, Effizienz oder Eile. Dabei läuft eine Game-Show mit Scheinwerfern, Trommeln und Moderation: Der Countdown zählt **von 10 auf 1**, die Zahlen 3, 2 und 1 dehnen sich quälend lang. Loslassen, Wegschauen oder Sterben setzt ihn zurück. TNT, Kolben und Feuer wirken nicht. Beim ersten Schlag: Chat `⚠ Das Repair-Totem bei … wird angegriffen!` (höchstens alle 10 s). Wird es zerstört, bekommt **niemand** Energie und das Kit ist verloren.
 
 ---
 
@@ -616,6 +675,8 @@ Händler in die Haupthand, **Rechtsklick** → Truhen-GUI `Kristall-Händler ›
 | 15 | `/xmas energy bottles` | Aktive Energy Bottles anzeigen |
 | 16 | `/xmas totem status` | Laufendes Totem anzeigen |
 | 17 | `/xmas totem cancel` | Laufendes Totem abbrechen |
+
+Für **alle Spieler** ohne Rechte: `/kristall` zeigt die Kräfte des eigenen Kristalls.
 
 #### 8.1.3 Jeder Befehl im Detail
 
@@ -937,7 +998,8 @@ Jede Änderung wird **sofort** in `config.jsonc` bzw. `events.jsonc` geschrieben
 Ungültige Werte werden mit einer Warnung auf sinnvolle Werte gesetzt, z. B.:
 
 - `energy.start` außerhalb von min/max → wird begrenzt.
-- `totem.durationMinutes < 1`, `totem.radius < 1`, `totem.breakSeconds < 1` → **alle** Totem-Werte auf Standard.
+- `totem.durationMinutes < 1`, `totem.radius < 1`, `totem.breakSeconds < 1`, `totem.suspenseSeconds < 0` → **alle** Totem-Werte auf Standard.
+- Ungültiger Wert unter `abilities` → nur dieser Wert auf Standard.
 - `energyBottle.chargeSeconds < 1` → alle Flaschen-Werte auf Standard.
 - Kaputtes Rezept → nur dieses Rezept wird abgeschaltet.
 - Unbekannte Zeitzone → `Europe/Berlin`.
@@ -1045,9 +1107,9 @@ Ein durchgehender Ablauf, der jede wichtige Funktion einmal anfasst. Du brauchst
 
 **Teil 2 – Kristall, HUD, Seelenbindung**
 
-7. [ ] Actionbar bei B: drei graue Icons mit `–`, dahinter `✦ 5/10`.
+7. [ ] Actionbar bei B: drei Icons mit `✔`, `✔` und `T2`, dahinter `✦ 5/10`.
 8. [ ] B drückt Q auf den Kristall → spätestens nach 1 s wieder im Inventar.
-9. [ ] B hält den Kristall, Schleichen + Rechtsklick → `Die Ultimate gibt es noch nicht.`
+9. [ ] B drückt F → Primärkraft mit Animation, Cooldown im HUD. `/kristall` zeigt alle Kräfte.
 10. [ ] `/xmas set B crystal shadow` → B's Kristall wird lila.
 11. [ ] `/xmas set B energy 2` → Item „beschädigt“, Bruch-Animation. `/xmas set B energy 5` → „makellos“, Reparatur-Animation.
 12. [ ] `/xmas set B tier 2` → B steht gelb in der Tab-Liste. `/xmas set B tier 1` → wieder weiß.
@@ -1084,7 +1146,7 @@ Ein durchgehender Ablauf, der jede wichtige Funktion einmal anfasst. Du brauchst
 31. [ ] B stellt sich innerhalb von 30 s in den Kreis → `Du nimmst am Repair-Totem teil.`
 32. [ ] `/xmas totem status` → Ort, Restzeit, Teilnehmer.
 33. [ ] Nach 1 min → B bekommt `✚ 5 Energie`, Totem zerfällt.
-34. [ ] Zweites Kit (`/xmas give A item repair_kit`) aufstellen, B baut es in Survival ab und hält 10 s → `… hat das Repair-Totem … zerstört. Niemand bekommt Energie.`
+34. [ ] Zweites Kit (`/xmas give A item repair_kit`) aufstellen, B baut es in Survival ab und hält 20 s (Countdown 10 → 1) → `… hat das Repair-Totem … zerstört. Niemand bekommt Energie.`
 35. [ ] Dauer in der GUI wieder auf **10** stellen.
 
 **Teil 7 – Admin, Config, Events, Kreativ-Tab**
@@ -1151,21 +1213,26 @@ Mit `crystalItem.soulbound = true`:
 
 | Schritt | Erwartung |
 |---|---|
-| B schaut auf die Actionbar | `[Icon] –   [Icon] –   [Icon] –   ✦ 5/10` in der Kristallfarbe (drei graue Icons mit Strich, weil es noch keine Kräfte gibt) |
+| B schaut auf die Actionbar | `[Icon] ✔   [Icon] ✔   [Icon] T2   ✦ 5/10` in der Kristallfarbe |
 | A: `/xmas set B energy 0` | `✦ 0/10` in **rot** |
 | A: `/xmas set B energy 10` | `✦ 10/10`, Kristall schimmert verzaubert |
 | A schaltet in der GUI „HUD“ aus | Actionbar bleibt leer (Rückmeldungen erscheinen trotzdem kurz) |
 | A setzt `hud.updateTicks` auf `40`, `/xmas reload` | HUD aktualisiert spürbar seltener (alle 2 s) |
 | `hud.updateTicks` auf `99`, `/xmas reload` | Warnung `hud.updateTicks muss 1–40 sein – 10 verwendet` |
 
-#### T06 – Steuerung (Stand ohne Kräfte)
+#### T06 – Steuerung und Kräfte
 
 | Schritt | Erwartung |
 |---|---|
-| B hält ein Schwert, drückt **F** | Schwert wandert normal in die Zweithand (normaler Tausch) |
-| B hält den eigenen Kristall, **Schleichen + Rechtsklick** | Actionbar: `Die Ultimate gibt es noch nicht.` |
+| B hält ein Schwert, drückt **F** | Primärkraft löst aus, das Schwert bleibt in der Haupthand |
+| B drückt **Schleichen + F** | Sekundärkraft |
+| B (Tier 2) hält den eigenen Kristall, **Schleichen + Rechtsklick** | Ultimate; Spieler im Umkreis von 48 Blöcken werden gewarnt |
+| HUD zeigt `↻`, B drückt dieselbe Taste noch einmal | Zweite Stufe der Kraft (z. B. Kometenkern zurückrufen, Felsbrocken werfen) |
+| A trifft B beim Aufladen der Ultimate für 3 Herzen | Ultimate bricht ab, halber Cooldown |
+| Für jeden Kristall: `/xmas set B crystal <id>`, `/xmas set B tier 2`, `/xmas set B energy 10`, alle Kräfte aus [7.5](#75-steuerung) ausprobieren | Wirkung wie beschrieben, danach bleibt nichts in der Welt schweben |
+| B (Tier 1) hält den eigenen Kristall, **Schleichen + Rechtsklick** | Hinweis, dass die Ultimate Tier 2 braucht |
 | B hält einen per `/xmas give … crystal` gegebenen (ungebundenen) Kristall, Schleichen + Rechtsklick | Nichts (nur der eigene, gebundene Kristall löst aus) |
-| Mit Client-Mod: **R**, **G**, **V** | `Die Primärkraft gibt es noch nicht.` / `Die Sekundärkraft gibt es noch nicht.` / `Die Ultimate gibt es noch nicht.` |
+| Mit Client-Mod: **R**, **G**, **V** | Primär, Sekundär, Ultimate |
 | Client-Mod: Tasten in Optionen → Steuerung umbelegen | Neue Tasten funktionieren, alte nicht mehr |
 | A setzt `controls.clientKeys = false`, `/xmas reload`, B drückt R | Keine Reaktion |
 | Client-Mod auf einem Vanilla-Server (ohne Xmas-SMP) | Kein Fehler, kein Kick |
@@ -1302,13 +1369,13 @@ Vorbereitung: `totem.durationMinutes = 1`, A hat ein Repair Kit (`/xmas give A i
 | Kit oben auf einen Block an der Bauhöhengrenze (Y 319) oder außerhalb der Weltgrenze setzen | `Hier kann das Totem nicht stehen.` |
 | B bleibt bis zum Ende im Kreis | Ankündigungen bei 30 s und 10 s; am Ende Titel `✚ 5 Energie`, B hat 5; Chat `… ist zerfallen. 1 Spieler bekamen ihre Energie zurück.`; Block weg |
 | Wiederholen, B kommt erst **nach** 30 s in den Kreis | B wird kein Teilnehmer, bekommt nichts |
-| Wiederholen, B verlässt den Kreis nach 40 s | `Du hast den Kreis verlassen – das Totem wirkt für dich nicht mehr.`; bekommt nichts, auch wenn er zurückkommt |
+| Wiederholen, B verlässt den Kreis nach 40 s | `Du hast den Kreis verlassen – das Totem wirkt für dich nicht mehr.` **sofort** beim Übertreten; bekommt nichts, auch wenn er zurückkommt |
 | Wiederholen, B stirbt im Kreis | `Du bist gestorben – das Totem wirkt für dich nicht mehr.` |
 | Wiederholen, B loggt sich aus und wieder ein | B ist ausgeschieden |
 | Wiederholen, B hat 7 Energie | `Du hattest schon genug Energie – das Totem gab dir nichts.` |
 | Wiederholen, B hat 0 Energie | B bekommt 5 |
-| **Abbau:** B baut das Totem in **Survival** ab und hält 10 s gedrückt | Chat an alle `⚠ … wird angegriffen!`, rot-violette Spirale zieht sich zusammen, Glockentöne werden schneller, im HUD der Spieler im Kreis `⚠ Totem <Sekunden>`; nach genau 10 s: `✖ B hat das Repair-Totem bei … zerstört. Niemand bekommt Energie.` |
-| Abbau mit Hand vs. Netherit-Spitzhacke + Effizienz V + Eile II | Beide genau 10 s |
+| **Abbau:** B baut das Totem in **Survival** ab und hält 20 s gedrückt | Chat an alle `⚠ … wird angegriffen!`, Game-Show: große schwebende Zahl 10 → 1, Scheinwerfer, Lichterkette, Trommeln, Titel vom Showmaster, im HUD der Spieler im Kreis `⚠ Totem <Zahl>`; nach genau 20 s `★ GEKNACKT! ★` und `✖ B hat das Repair-Totem bei … zerstört. Niemand bekommt Energie.` |
+| Abbau mit Hand vs. Netherit-Spitzhacke + Effizienz V + Eile II | Beide genau 20 s |
 | Nach 5 s loslassen bzw. wegschauen | Countdown setzt zurück (Ton), Totem bleibt |
 | Während des Abbaus stirbt der Abbauende | Countdown setzt zurück |
 | TNT neben dem Totem zünden | Totem bleibt stehen |
@@ -1449,7 +1516,7 @@ Vorbereitung: A ist OP und im **Kreativmodus**, B ist kein OP. Optional ein Clie
 
 ### 10.1 Kern-Tests (JUnit 5)
 
-Der Kern (`common/`) kennt keine Minecraft-Klassen und hat **269 Unit-Tests** (Event-Planer, Zeitzonen, Testmodus, Config, JSONC-Editor, Spielerdaten, Effekte, Energie, Energy Bottle inkl. Exploits, Rezepte, Upgrader, Händler, Totem, Admin, Admin-GUI, Abgleich mit dem Ressourcenpaket).
+Der Kern (`common/`) kennt keine Minecraft-Klassen und hat **296 Unit-Tests** (Kräfte samt Balance, Event-Planer, Zeitzonen, Testmodus, Config, JSONC-Editor, Spielerdaten, Effekte, Energie, Energy Bottle inkl. Exploits, Rezepte, Upgrader, Händler, Totem, Admin, Admin-GUI, Abgleich mit dem Ressourcenpaket).
 
 Alle Kern-Tests ohne Fabric (braucht nur Maven Central):
 
@@ -1501,6 +1568,7 @@ Wichtige Testklassen:
 | Gameplay | `UpgraderAndTraderTest`, `TotemServiceTest`, `RecipeServiceTest` |
 | Kristalle / Pack | `CrystalServiceTest`, `CrystalPackTest` |
 | Fähigkeiten-Gerüst | `AbilityRegistryTest`, `AbilityServiceTest`, `PassiveServiceTest`, `HudAndControlsTest` |
+| Kräfte | `PowersTest` (Balance, Aufräumen, Unterbrechen, Passive), `CountdownTest` |
 | Effekte | `EffectEngineTest`, `ShapesTest`, `DelayedSoundTest`, `DisplayEffectTest` |
 | Admin | `AdminServiceTest`, `AdminGuiTest` |
 | Texte | `MessagesTest` (jeder Sprachschlüssel aus dem Code existiert im Pack) |
@@ -1575,7 +1643,7 @@ Vor einem Merge müssen alle drei Jobs grün sein. Bei roten Tests: Artefakt `co
 | Lila-schwarze Texturen | Pack veraltet oder defekt → `python3 tools/resourcepack.py validate` |
 | HUD zeigt Kästchen statt Icons | Ressourcenpaket nicht aktiv |
 | Kein Kristall beim Join | `crystalItem.giveOnJoin` aus, oder alle Kristalle in der Config deaktiviert, oder Spieler hatte schon einen |
-| F tauscht die Hände statt eine Kraft auszulösen | Erwartet – es gibt noch keine Kräfte. Später: `controls.swapHandsActivates` prüfen |
+| F tauscht die Hände statt eine Kraft auszulösen | `controls.swapHandsActivates` steht auf `false`, oder der Spieler hat keinen Kristall |
 | Abfüllen startet nicht | Kreativmodus? Nicht geschlichen? Flasche in der Zweithand? Energie < 2? Kampfsperre 15 s? Energy Bottles aus? |
 | Abfüllen bricht ständig ab | Hohe Latenz (Pakete kommen > 6 Ticks auseinander) oder leichte Bewegung > 1 Block |
 | Energy Bottle „ungültig“ | Kopie oder Fälschung → `/xmas energy audit` und `/xmas energy bottles` |

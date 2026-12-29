@@ -179,7 +179,7 @@ class BottleServiceTest {
     void damageAbortsFilling() {
         startFill(steve);
         holdFor(steve, 40);
-        core.onPlayerDamaged(steve, null);
+        core.onPlayerDamaged(steve, null, 2);
         assertFalse(core.bottles().isCharging(steve.uuid()));
         assertTrue(steve.lastActionBar().contains("Schaden"), steve.actionBar.toString());
 
@@ -194,7 +194,7 @@ class BottleServiceTest {
     void damageAbortRestartsTheFullChargeTime() {
         startFill(steve);
         holdFor(steve, 80);
-        core.onPlayerDamaged(steve, null);
+        core.onPlayerDamaged(steve, null, 2);
         holdFor(steve, 40);
         assertEquals(5, energy(steve), "der bisherige Fortschritt zählt nach dem Abbruch nicht mehr");
         assertTrue(bottles(steve).isEmpty());
@@ -264,7 +264,7 @@ class BottleServiceTest {
 
     @Test
     void combatTagBlocksFillingForBothPlayers() {
-        core.onPlayerDamaged(steve, alex);
+        core.onPlayerDamaged(steve, alex, 2);
         assertTrue(startFill(steve));
         assertFalse(core.bottles().isCharging(steve.uuid()));
         assertTrue(steve.lastActionBar().contains("Im Kampf"), steve.actionBar.toString());

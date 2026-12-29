@@ -3,6 +3,9 @@ package de.xmassmp.effect;
 import de.xmassmp.platform.WorldRef;
 import de.xmassmp.util.Vec3;
 
+import java.util.UUID;
+import java.util.function.Consumer;
+
 /** Plattform-Schnittstelle zum tatsächlichen Senden von Partikeln, Sounds und Display-Entities. */
 public interface EffectSink {
 
@@ -16,6 +19,15 @@ public interface EffectSink {
      * Absturz keine Reste bleiben. Plattformen ohne Unterstützung liefern {@link DisplayHandle#none()}.
      */
     default DisplayHandle spawnDisplay(WorldRef world, Vec3 position, DisplaySpec spec) {
+        return DisplayHandle.none();
+    }
+
+    /**
+     * Unsichtbare Hitbox, die Nahkampfschläge meldet (z. B. der Stamm des Weltenbaums). Gleiche Regeln
+     * wie {@link #spawnDisplay}. {@code position} ist die Mitte der Unterseite.
+     */
+    default DisplayHandle spawnHitbox(WorldRef world, Vec3 position, double width, double height,
+                                      Consumer<UUID> onHit) {
         return DisplayHandle.none();
     }
 }

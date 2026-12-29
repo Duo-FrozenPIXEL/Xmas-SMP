@@ -135,7 +135,7 @@ class EffectEngineTest {
 
     @Test
     void particleSpecValidation() {
-        assertThrows(IllegalArgumentException.class, () -> new ParticleSpec(ParticleSpec.DUST, 1, Vec3.ZERO, 0, null, null, 1));
+        assertThrows(IllegalArgumentException.class, () -> ParticleSpec.dust(null, 1));
         assertThrows(IllegalArgumentException.class, () -> ParticleSpec.of("minecraft:flame").count(0));
         assertEquals(4f, ParticleSpec.dust(Rgb.hex("#FFFFFF"), 10f).size());
         assertFalse(ParticleSpec.transition(Rgb.hex("#000000"), Rgb.hex("#FFFFFF"), 1f).toColor() == null);
