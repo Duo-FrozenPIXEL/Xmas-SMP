@@ -78,8 +78,8 @@ Es gibt zwei JARs:
 
 | Datei | Wohin | Pflicht? |
 |---|---|---|
-| `xmas-smp-fabric-1.0.0.jar` | `mods/` des **Servers** | ja |
-| `xmas-smp-client-1.0.0.jar` | `mods/` des **Clients** | nein, nur für eigene Tasten |
+| `xmas-smp-fabric-1.1.0.jar` | `mods/` des **Servers** | ja |
+| `xmas-smp-client-1.1.0.jar` | `mods/` des **Clients** | nein, nur für eigene Tasten |
 
 ### Weg A: aus der GitHub-CI herunterladen (empfohlen)
 
@@ -90,7 +90,7 @@ Es gibt zwei JARs:
    - `xmas-smp-fabric-1.21.11` → enthält das Server-JAR
    - `xmas-smp-client-1.21.11` → enthält das Client-JAR
    - `resourcepack` → enthält `Xmas-SMP-resourcepack.zip` (nur nötig, wenn du das Pack selbst hostest, siehe [5.3](#53-variante-c-pack-selbst-hosten))
-5. ZIPs entpacken. Im Fabric-Artefakt liegen ggf. zwei Dateien: `xmas-smp-fabric-1.0.0.jar` und `xmas-smp-fabric-1.0.0-sources.jar`. **Nimm die ohne `-sources`.**
+5. ZIPs entpacken. Im Fabric-Artefakt liegen ggf. zwei Dateien: `xmas-smp-fabric-1.1.0.jar` und `xmas-smp-fabric-1.1.0-sources.jar`. **Nimm die ohne `-sources`.**
 
 Einen Lauf von Hand starten: Actions → Build → **Run workflow** (der Workflow hat `workflow_dispatch`).
 
@@ -112,8 +112,8 @@ Unter Windows statt `./gradlew` → `gradlew.bat`.
 
 Ergebnis:
 
-- `fabric/build/libs/xmas-smp-fabric-1.0.0.jar`
-- `client/build/libs/xmas-smp-client-1.0.0.jar`
+- `fabric/build/libs/xmas-smp-fabric-1.1.0.jar`
+- `client/build/libs/xmas-smp-client-1.1.0.jar`
 
 Der Build braucht Internetzugriff auf `maven.fabricmc.net`, `maven.nucleoid.xyz` und Maven Central. Ohne Zugriff auf Fabric baut nur der Kern (siehe [Abschnitt 10](#10-automatische-tests-entwickler)).
 
@@ -141,7 +141,7 @@ In den Ordner `mods/` (wird beim ersten Start angelegt, sonst selbst anlegen):
 ```
 mods/
 ├── fabric-api-0.139.4+1.21.11.jar      ← von https://modrinth.com/mod/fabric-api (Version für 1.21.11)
-└── xmas-smp-fabric-1.0.0.jar           ← aus Abschnitt 3
+└── xmas-smp-fabric-1.1.0.jar           ← aus Abschnitt 3
 ```
 
 **Nicht** den Client-Mod auf den Server legen (er hat `"environment": "client"` und würde ignoriert, gehört aber nicht dorthin).
@@ -172,7 +172,7 @@ java -Xmx2G -jar fabric-server-mc.1.21.11-loader.0.18.1-launcher.1.1.0.jar nogui
 
 **Erwartung im Log (`logs/latest.log`):**
 
-- Fabric listet die geladenen Mods, darunter `xmassmp 1.0.0`, `fabric-api`, `polymer-*`, `sgui`, `fabric-permissions-api-v0`.
+- Fabric listet die geladenen Mods, darunter `xmassmp 1.1.0`, `fabric-api`, `polymer-*`, `sgui`, `fabric-permissions-api-v0`.
 - Eine Zeile vom Logger `Xmas-SMP`: `Xmas-SMP gestartet (5 Kristalle)`.
 - **Keine** Zeilen mit `ERROR` vom Logger `Xmas-SMP`.
 
@@ -276,7 +276,7 @@ require-resource-pack=true
 1. Fabric Loader für **1.21.11** auf dem Client installieren (Installer von <https://fabricmc.net/use/installer/>) und im Launcher das Fabric-Profil wählen.
 2. In `.minecraft/mods/` legen:
    - `fabric-api-0.139.4+1.21.11.jar`
-   - `xmas-smp-client-1.0.0.jar`
+   - `xmas-smp-client-1.1.0.jar`
 3. Spiel starten. Unter **Optionen → Steuerung → Tastenbelegung** gibt es die Kategorie **Xmas-SMP** mit:
 
 | Fähigkeit | Standardtaste |
@@ -339,6 +339,7 @@ Aufbau: `[Icon Primär] Status   [Icon Sekundär] Status   [Icon Ultimate] Statu
 
 | Anzeige | Bedeutung |
 |---|---|
+| `●●○` (grün) | Primärkraft: übrige Ladungen |
 | `✔` (grün) | bereit |
 | `12s` / `1:05` | Cooldown |
 | `T2` | braucht Tier 2 |
@@ -368,9 +369,9 @@ Alle Zahlen gelten bei voller Energie und stehen in `config.jsonc` unter `abilit
 
 | Kraft | Slot | Cooldown | Wirkung |
 |---|---|---|---|
-| **Phönixsprung** | Primär | 18 s | Mit Feuerschwingen abheben, bei der Landung explodiert ein Feuerring. Nochmal: Sturzflug. |
-| **Komet** | Sekundär | 40 s | Ein Komet schlägt im Fadenkreuz ein. Nochmal: Sein Kern rast als Bumerang zu dir zurück. |
-| **Inferno-Sonne** | Ultimate (Tier 2) | 180 s | Eine Sonne mit Planeten verbrennt Gegner in Sichtlinie und kollabiert zur Supernova. |
+| **Phönixsturz** | Primär | 14 s | 3 Ladungen: zweimal als Flamme in den Gegner rasen, beim dritten Mal aus der Luft auf ihn herabstürzen. |
+| **Sonnenklinge** | Sekundär | 32 s | Deine Waffe glüht, jeder dritte Treffer explodiert. Nochmal: sie als Lanze werfen, die den Gegner verfolgt. |
+| **Phönixgestalt** | Ultimate (Tier 2) | 150 s | Verwandlung: Flügelschläge in der Luft, Treffer explodieren, Glutfedern jagen den Gegner. |
 | **Glutherz** | Passiv | – | Feuer und Lava können dir nichts anhaben. |
 | **Glutklinge** | Passiv (Tier 2) | – | Nahkampftreffer setzen Gegner in Brand. |
 
@@ -378,9 +379,9 @@ Alle Zahlen gelten bei voller Energie und stehen in `config.jsonc` unter `abilit
 
 | Kraft | Slot | Cooldown | Wirkung |
 |---|---|---|---|
-| **Kettenbeben** | Primär | 18 s | Schockwelle; jeder Getroffene löst ein eigenes Nachbeben aus. Springen weicht aus. |
-| **Felsorbit** | Sekundär | 40 s | Drei Felsen umkreisen dich und blocken je einen Schlag. Nochmal: einen Felsen werfen. |
-| **Titanenfaust** | Ultimate (Tier 2) | 180 s | Über dir formt sich eine Steinfaust und zerschmettert den Boden; Säulen brechen hervor. |
+| **Jagdspalte** | Primär | 14 s | 3 Ladungen: eine Erdspalte läuft dem Gegner nach; die dritte schleudert ihn hoch und ein Fels schlägt ihn herunter. |
+| **Felsorbit** | Sekundär | 35 s | Wuchtige Waffe und drei Felsen, die je einen Schlag blocken. Nochmal: ein Fels verfolgt den Gegner. |
+| **Titanengestalt** | Ultimate (Tier 2) | 150 s | Verwandlung: Du wächst zum Titanen, Schläge beben und jede Landung ist ein Stampfer. |
 | **Standfest** | Passiv | – | Du nimmst nur halben Rückstoß. |
 | **Bergmannsblut** | Passiv (Tier 2) | – | Stein und Erz abbauen gibt Eile. |
 
@@ -388,19 +389,19 @@ Alle Zahlen gelten bei voller Energie und stehen in `config.jsonc` unter `abilit
 
 | Kraft | Slot | Cooldown | Wirkung |
 |---|---|---|---|
-| **Echo-Böe** | Primär | 15 s | Sturmsprung nach vorn, der Gegner wegfegt. Nochmal: zurück zu deinem Windecho. |
-| **Lenk-Tornado** | Sekundär | 40 s | Ein Tornado, den du mit deinem Blick steuerst. In Glut wird er zum Feuertornado. |
-| **Sturmauge** | Ultimate (Tier 2) | 180 s | Reißt alle unter freiem Himmel in die Luft und schmettert sie zu Boden. |
+| **Sturmschnitt** | Primär | 12 s | 3 Ladungen: durch den Gegner hindurchrasen; der dritte Schnitt reißt ihn mit dir in die Luft, dann trifft der Blitz. |
+| **Jagdtornado** | Sekundär | 35 s | Ein Tornado jagt den Gegner, deine Waffe schlägt Blitze. Nochmal: er explodiert. In Glut wird er zum Feuertornado. |
+| **Sturmgott** | Ultimate (Tier 2) | 150 s | Verwandlung: rasend schnell, Sprünge in der Luft, Blitze jagen den Gegner und springen über. |
 | **Federleicht** | Passiv | – | Kein Fallschaden. |
-| **Doppelsprung** | Passiv (Tier 2) | – | Leertaste doppelt tippen: ein zweiter Sprung in der Luft. |
+| **Doppelsprung** | Passiv (Tier 2) | 2 s | Leertaste doppelt tippen: ein zweiter Sprung in der Luft. |
 
 **Schatten**
 
 | Kraft | Slot | Cooldown | Wirkung |
 |---|---|---|---|
-| **Schattenschritt** | Primär | 18 s | Hinter das Ziel springen. Zurück bleibt ein Trugbild, das bei Berührung explodiert. |
-| **Seelenketten** | Sekundär | 40 s | Kettet Gegner an deinen Seelenanker. Bleiben heißt ausbluten, Losreißen tut weh. |
-| **Nachtfall** | Ultimate (Tier 2) | 180 s | Schattendomäne: Du bist unsichtbar und springst dreimal frei; jeder Sprung setzt ein Seelenmal. |
+| **Schattenschritt** | Primär | 14 s | 3 Ladungen: hinter den Gegner springen und zuschlagen; der dritte Sprung richtet Geschwächte hin. |
+| **Seelenketten** | Sekundär | 35 s | Kettet Gegner an dich: Sie bluten aus und du heilst. Nochmal: alle zu dir heranreißen. |
+| **Albtraumgestalt** | Ultimate (Tier 2) | 150 s | Verwandlung: Phantome wiederholen deine Treffer, du saugst Leben und richtest Geschwächte hin. |
 | **Nachtauge** | Passiv | – | Du siehst im Dunkeln. |
 | **Schattenmantel** | Passiv (Tier 2) | – | Schleichen im Dunkeln macht unsichtbar. |
 
@@ -408,17 +409,24 @@ Alle Zahlen gelten bei voller Energie und stehen in `config.jsonc` unter `abilit
 
 | Kraft | Slot | Cooldown | Wirkung |
 |---|---|---|---|
-| **Rankenwurf** | Primär | 18 s | Auf Gegner: fesselt sie. Auf Blöcke: Ranke als Enterhaken, der dich hinzieht. |
-| **Lotusgarten** | Sekundär | 45 s | Ein Lotus heilt dich und Verbündete; am Ende platzt er auf und stößt Gegner fort. |
-| **Weltenbaum** | Ultimate (Tier 2) | 180 s | Ein Baum heilt Verbündete und schlägt mit Wurzeln zu. Gegner können ihn fällen. |
+| **Rankenpeitsche** | Primär | 14 s | 3 Ladungen: reißt Gegner zu dir (oder dich zum Block); die dritte fesselt und vergiftet. |
+| **Dornenklinge** | Sekundär | 35 s | Treffer heilen dich, vergiften und pflanzen Blutsamen. Nochmal: alle Samen platzen. |
+| **Waldwächter** | Ultimate (Tier 2) | 150 s | Verwandlung: Du wächst und heilst dich, Wurzeln jagen den Gegner, Treffer schlagen Dornenwellen. |
 | **Wurzelkraft** | Passiv | – | Regeneration auf Gras, Moos und Laub. |
 | **Reiche Ernte** | Passiv (Tier 2) | – | Glück, und Ernten verdoppeln sich manchmal. |
 
+**So kämpft man damit**
+
+- **F hat 3 Ladungen** (HUD: `●●○`). Zwischen den Ladungen liegen 0,4 s, die dritte ist der starke Abschluss, erst danach beginnt der Cooldown. Wer weniger verbraucht, hat nach einer Cooldown-Länge Pause wieder alle drei.
+- **Zielerfassung:** Kräfte nehmen den Gegner im Fadenkreuz, sonst den zuletzt getroffenen, sonst den nächsten vor dir. Ein Zielkreis zeigt, wer gejagt wird. Unsichtbare werden nur direkt im Fadenkreuz erfasst.
+- **Schleichen + F verstärkt die Waffe:** Nahkampftreffer machen Zusatzschaden und lösen Effekte aus. Beim Symbol `↻` nochmal drücken für den Abschluss.
+- **Die Ultimate ist eine Verwandlung** (12 s): mehr Tempo und Angriffskraft, F ist sofort wieder voll und lädt mehr als doppelt so schnell. Jeder besiegte Spieler heilt dich und verlängert sie um 4 s (höchstens 8 s extra).
+
 **Fairness-Regeln für alle Kräfte**
 
-- Ohne Rüstung macht eine normale Kraft höchstens 5 Herzen, eine Ultimate höchstens 7,5 Herzen gegen dasselbe Ziel – inklusive zweitem Druck und Nachbrennen. Ein Test prüft das.
-- Fesseln und Betäubungen wirken innerhalb von 6 s beim zweiten Mal nur halb, beim dritten Mal gar nicht.
-- Ultimates kündigen sich im Umkreis von 48 Blöcken an. Wer den Anwender beim Aufladen für 3 Herzen trifft, bricht sie ab (halber Cooldown).
+- Kristall-Schaden geht durch Rüstung, aber nicht durch Schutz-Verzauberungen. Eine ganze F-Kombo macht ohne Schutz etwa 5 bis 8 Herzen.
+- Fesseln, Hochschleudern und Verlangsamen wirken innerhalb von 6 s beim zweiten Mal nur halb, beim dritten Mal kaum oder gar nicht.
+- Verwandlungen kündigen sich im Umkreis von 48 Blöcken an. Wer den Anwender in der ersten Sekunde für 3 Herzen trifft, bricht sie ab (halber Cooldown).
 - Teammitglieder, Haustiere, Dorfbewohner und Spieler im Kreativmodus werden nie getroffen, friedliche Tiere nur mit `hitPassiveMobs`.
 - Kräfte zerstören keine Blöcke.
 
@@ -1107,7 +1115,7 @@ Ein durchgehender Ablauf, der jede wichtige Funktion einmal anfasst. Du brauchst
 
 **Teil 2 – Kristall, HUD, Seelenbindung**
 
-7. [ ] Actionbar bei B: drei Icons mit `✔`, `✔` und `T2`, dahinter `✦ 5/10`.
+7. [ ] Actionbar bei B: drei Icons mit `●●●`, `✔` und `T2`, dahinter `✦ 5/10`.
 8. [ ] B drückt Q auf den Kristall → spätestens nach 1 s wieder im Inventar.
 9. [ ] B drückt F → Primärkraft mit Animation, Cooldown im HUD. `/kristall` zeigt alle Kräfte.
 10. [ ] `/xmas set B crystal shadow` → B's Kristall wird lila.
@@ -1213,7 +1221,7 @@ Mit `crystalItem.soulbound = true`:
 
 | Schritt | Erwartung |
 |---|---|
-| B schaut auf die Actionbar | `[Icon] ✔   [Icon] ✔   [Icon] T2   ✦ 5/10` in der Kristallfarbe |
+| B schaut auf die Actionbar | `[Icon] ●●●   [Icon] ✔   [Icon] T2   ✦ 5/10` in der Kristallfarbe |
 | A: `/xmas set B energy 0` | `✦ 0/10` in **rot** |
 | A: `/xmas set B energy 10` | `✦ 10/10`, Kristall schimmert verzaubert |
 | A schaltet in der GUI „HUD“ aus | Actionbar bleibt leer (Rückmeldungen erscheinen trotzdem kurz) |
@@ -1224,10 +1232,10 @@ Mit `crystalItem.soulbound = true`:
 
 | Schritt | Erwartung |
 |---|---|
-| B hält ein Schwert, drückt **F** | Primärkraft löst aus, das Schwert bleibt in der Haupthand |
+| B hält ein Schwert, drückt **F** | Erste Ladung der Primärkraft, HUD zeigt `●●○`; nach der dritten beginnt der Cooldown. Das Schwert bleibt in der Haupthand |
 | B drückt **Schleichen + F** | Sekundärkraft |
 | B (Tier 2) hält den eigenen Kristall, **Schleichen + Rechtsklick** | Ultimate; Spieler im Umkreis von 48 Blöcken werden gewarnt |
-| HUD zeigt `↻`, B drückt dieselbe Taste noch einmal | Zweite Stufe der Kraft (z. B. Kometenkern zurückrufen, Felsbrocken werfen) |
+| HUD zeigt `↻`, B drückt dieselbe Taste noch einmal | Zweite Stufe der Kraft (z. B. Sonnenlanze oder Felsen werfen) |
 | A trifft B beim Aufladen der Ultimate für 3 Herzen | Ultimate bricht ab, halber Cooldown |
 | Für jeden Kristall: `/xmas set B crystal <id>`, `/xmas set B tier 2`, `/xmas set B energy 10`, alle Kräfte aus [7.5](#75-steuerung) ausprobieren | Wirkung wie beschrieben, danach bleibt nichts in der Welt schweben |
 | B (Tier 1) hält den eigenen Kristall, **Schleichen + Rechtsklick** | Hinweis, dass die Ultimate Tier 2 braucht |
@@ -1516,7 +1524,7 @@ Vorbereitung: A ist OP und im **Kreativmodus**, B ist kein OP. Optional ein Clie
 
 ### 10.1 Kern-Tests (JUnit 5)
 
-Der Kern (`common/`) kennt keine Minecraft-Klassen und hat **296 Unit-Tests** (Kräfte samt Balance, Event-Planer, Zeitzonen, Testmodus, Config, JSONC-Editor, Spielerdaten, Effekte, Energie, Energy Bottle inkl. Exploits, Rezepte, Upgrader, Händler, Totem, Admin, Admin-GUI, Abgleich mit dem Ressourcenpaket).
+Der Kern (`common/`) kennt keine Minecraft-Klassen und hat **303 Unit-Tests** (Kräfte samt Balance, Event-Planer, Zeitzonen, Testmodus, Config, JSONC-Editor, Spielerdaten, Effekte, Energie, Energy Bottle inkl. Exploits, Rezepte, Upgrader, Händler, Totem, Admin, Admin-GUI, Abgleich mit dem Ressourcenpaket).
 
 Alle Kern-Tests ohne Fabric (braucht nur Maven Central):
 

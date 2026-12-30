@@ -121,6 +121,10 @@
       "controlWindowSeconds": 6,
       // Anteil des Radius, der auch bei wenig Energie bleibt (0–1).
       "radiusBase": 0.8,
+      // Primärkraft (F): "charges" Ladungen, erst danach beginnt der Cooldown. Mindestabstand dazwischen:
+      "chargeDelaySeconds": 0.4,
+      // In einer Verwandlung dauert der Cooldown der Primärkraft nur diesen Anteil.
+      "formPrimaryCooldownFactor": 0.4,
       // So viel Schaden durch Spieler unterbricht das Aufladen einer Ultimate …
       "ultimateInterruptHearts": 3,
       // … und so viel vom Cooldown bleibt dann übrig.
@@ -138,80 +142,92 @@
     "fire.ember_heart": { "enabled": true },
     // Glutklinge (Passiv, Tier 2): Nahkampftreffer setzen Gegner in Brand.
     "fire.ember_blade": { "enabled": true, "burnSeconds": 3, "perTargetCooldownSeconds": 4 },
-    // Phönixsprung (Primär): Mit Feuerschwingen abheben, bei der Landung explodiert ein Feuerring. Nochmal: Sturzflug.
-    "fire.flame_burst": { "enabled": true, "cooldownSeconds": 18, "damageHearts": 2.5, "radius": 5, "burnSeconds": 4,
-      "diveBonusHearts": 0.5 },
-    // Komet (Sekundär): Ein Komet schlägt im Fadenkreuz ein. Nochmal: Sein Kern rast als Bumerang zu dir zurück.
-    "fire.meteor": { "enabled": true, "cooldownSeconds": 40, "range": 30, "centerDamageHearts": 3,
-      "edgeDamageHearts": 2, "radius": 4, "burnSeconds": 2, "coreSeconds": 4,
-      "returnDamageHearts": 1 },
-    // Inferno-Sonne (Ultimate, Tier 2): Eine Sonne mit Planeten verbrennt Gegner in Sichtlinie und kollabiert zur Supernova.
-    "fire.inferno_sun": { "enabled": true, "cooldownSeconds": 180, "radius": 12, "beams": 6, "beamDamageHearts": 1.25,
-      "beamBurnSeconds": 1, "maxBeamsPerTarget": 3, "collapseRadius": 7,
-      "collapseDamageHearts": 1.5 },
+    // Phönixsturz (Primär): 3 Ladungen: zweimal als Flamme in den Gegner rasen, beim dritten Mal aus der Luft auf ihn herabstürzen.
+    "fire.flame_burst": { "enabled": true, "cooldownSeconds": 14, "charges": 3, "range": 16, "hitDamageHearts": 1.5,
+      "finisherDamageHearts": 2.5, "radius": 4, "burnSeconds": 1.5 },
+    // Sonnenklinge (Sekundär): Deine Waffe glüht, jeder dritte Treffer explodiert. Nochmal: sie als Lanze werfen, die den Gegner verfolgt.
+    "fire.meteor": { "enabled": true, "cooldownSeconds": 32, "durationSeconds": 8, "bonusHearts": 0.5,
+      "explosionDamageHearts": 1, "explosionRadius": 3, "lanceDamageHearts": 2.5, "range": 28 },
+    // Phönixgestalt (Ultimate, Tier 2): Verwandlung: Flügelschläge in der Luft, Treffer explodieren, Glutfedern jagen den Gegner.
+    "fire.inferno_sun": { "enabled": true, "cooldownSeconds": 150, "durationSeconds": 12, "maxExtraSeconds": 8,
+      "killExtraSeconds": 4, "killHealHearts": 3, "absorptionLevel": 2, "bonusHearts": 0.5,
+      "splashDamageHearts": 0.75, "featherSeconds": 1.5, "featherRange": 18,
+      "featherDamageHearts": 0.75, "finaleRadius": 6, "finaleDamageHearts": 2 },
 
     // ---- Erde ----
     // Standfest (Passiv): Du nimmst nur halben Rückstoß.
     "earth.steadfast": { "enabled": true, "knockbackResistance": 0.5 },
     // Bergmannsblut (Passiv, Tier 2): Stein und Erz abbauen gibt Eile.
     "earth.miners_blood": { "enabled": true, "hasteLevel": 2, "durationSeconds": 4 },
-    // Kettenbeben (Primär): Schockwelle; jeder Getroffene löst ein eigenes Nachbeben aus. Springen weicht aus.
-    "earth.quake": { "enabled": true, "cooldownSeconds": 18, "damageHearts": 2, "radius": 6,
-      "slownessSeconds": 3, "aftershockDamageHearts": 1, "aftershockRadius": 2.5 },
-    // Felsorbit (Sekundär): Drei Felsen umkreisen dich und blocken je einen Schlag. Nochmal: einen Felsen werfen.
-    "earth.boulder": { "enabled": true, "cooldownSeconds": 40, "durationSeconds": 10, "directDamageHearts": 1.5,
-      "splashDamageHearts": 1, "splashRadius": 2.5, "slownessSeconds": 2 },
-    // Titanenfaust (Ultimate, Tier 2): Über dir formt sich eine Steinfaust und zerschmettert den Boden; Säulen brechen hervor.
-    "earth.titan_slam": { "enabled": true, "cooldownSeconds": 180, "radius": 9, "innerDamageHearts": 4,
-      "middleDamageHearts": 3, "outerDamageHearts": 2, "pillarDamageHearts": 2,
-      "pillarTargets": 6, "slownessSeconds": 3 },
+    // Jagdspalte (Primär): 3 Ladungen: eine Erdspalte läuft dem Gegner nach; die dritte schleudert ihn hoch und ein Fels schlägt ihn herunter.
+    "earth.quake": { "enabled": true, "cooldownSeconds": 14, "charges": 3, "range": 16, "hitDamageHearts": 1.5,
+      "finisherDamageHearts": 3, "slownessSeconds": 1.5 },
+    // Felsorbit (Sekundär): Wuchtige Waffe und drei Felsen, die je einen Schlag blocken. Nochmal: ein Fels verfolgt den Gegner.
+    "earth.boulder": { "enabled": true, "cooldownSeconds": 35, "durationSeconds": 10, "bonusHearts": 0.5,
+      "throwDamageHearts": 1.5, "range": 24, "slownessSeconds": 1.5 },
+    // Titanengestalt (Ultimate, Tier 2): Verwandlung: Du wächst zum Titanen, Schläge beben und jede Landung ist ein Stampfer.
+    "earth.titan_slam": { "enabled": true, "cooldownSeconds": 150, "durationSeconds": 12, "maxExtraSeconds": 8,
+      "killExtraSeconds": 4, "killHealHearts": 3, "absorptionLevel": 3, "growth": 0.45,
+      "bonusHearts": 0.75, "splashDamageHearts": 1, "stompRadius": 4.5,
+      "stompDamageHearts": 1.25, "stompPauseSeconds": 1.5, "finaleRadius": 6,
+      "finaleDamageHearts": 2 },
 
     // ---- Wind ----
     // Federleicht (Passiv): Kein Fallschaden.
     "wind.featherfall": { "enabled": true },
     // Doppelsprung (Passiv, Tier 2): Leertaste doppelt tippen: ein zweiter Sprung in der Luft.
     "wind.double_jump": { "enabled": true, "power": 0.75, "cooldownSeconds": 2 },
-    // Echo-Böe (Primär): Sturmsprung nach vorn, der Gegner wegfegt. Nochmal: zurück zu deinem Windecho.
-    "wind.gust": { "enabled": true, "cooldownSeconds": 15, "damageHearts": 1, "range": 6, "knockback": 1.6,
-      "echoSeconds": 3 },
-    // Lenk-Tornado (Sekundär): Ein Tornado, den du mit deinem Blick steuerst. In Glut wird er zum Feuertornado.
-    "wind.tornado": { "enabled": true, "cooldownSeconds": 40, "durationSeconds": 5, "pullRadius": 4,
-      "damageHeartsPerSecond": 0.5 },
-    // Sturmauge (Ultimate, Tier 2): Reißt alle unter freiem Himmel in die Luft und schmettert sie zu Boden.
-    "wind.storm_eye": { "enabled": true, "cooldownSeconds": 180, "radius": 10, "holdSeconds": 2,
-      "slamDamageHearts": 3, "slownessSeconds": 2 },
+    // Sturmschnitt (Primär): 3 Ladungen: durch den Gegner hindurchrasen; der dritte Schnitt reißt ihn mit dir in die Luft, dann trifft der Blitz.
+    "wind.gust": { "enabled": true, "cooldownSeconds": 12, "charges": 3, "range": 16, "hitDamageHearts": 1.25,
+      "finisherDamageHearts": 2.75 },
+    // Jagdtornado (Sekundär): Ein Tornado jagt den Gegner, deine Waffe schlägt Blitze. Nochmal: er explodiert. In Glut wird er zum Feuertornado.
+    "wind.tornado": { "enabled": true, "cooldownSeconds": 35, "durationSeconds": 7, "pullRadius": 3,
+      "speed": 0.34, "range": 24, "damageHeartsPerSecond": 0.75, "bonusHearts": 0.4,
+      "burstDamageHearts": 1.5 },
+    // Sturmgott (Ultimate, Tier 2): Verwandlung: rasend schnell, Sprünge in der Luft, Blitze jagen den Gegner und springen über.
+    "wind.storm_eye": { "enabled": true, "cooldownSeconds": 150, "durationSeconds": 12, "maxExtraSeconds": 8,
+      "killExtraSeconds": 4, "killHealHearts": 3, "absorptionLevel": 1, "bonusHearts": 0.5,
+      "splashDamageHearts": 0.75, "boltSeconds": 1.5, "boltRange": 18, "boltDamageHearts": 1,
+      "finaleRadius": 7, "finaleDamageHearts": 2 },
 
     // ---- Schatten ----
     // Nachtauge (Passiv): Du siehst im Dunkeln.
     "shadow.night_eye": { "enabled": true },
     // Schattenmantel (Passiv, Tier 2): Schleichen im Dunkeln macht unsichtbar.
     "shadow.cloak": { "enabled": true, "maxLightLevel": 5, "sneakSeconds": 2, "lockoutSeconds": 8 },
-    // Schattenschritt (Primär): Hinter das Ziel springen. Zurück bleibt ein Trugbild, das bei Berührung explodiert.
-    "shadow.shadow_step": { "enabled": true, "cooldownSeconds": 18, "targetRange": 20, "blockRange": 12,
-      "ambushBonusHearts": 1.5, "ambushSeconds": 3, "decoyDamageHearts": 1, "decoyRadius": 2.5 },
-    // Seelenketten (Sekundär): Kettet Gegner an deinen Seelenanker. Bleiben heißt ausbluten, Losreißen tut weh.
-    "shadow.soul_ban": { "enabled": true, "cooldownSeconds": 40, "radius": 7, "damageHearts": 1, "chainSeconds": 5,
-      "drainHeartsPerSecond": 0.3, "drainHealFactor": 0.5, "snapDamageHearts": 1.5,
-      "darknessSeconds": 3 },
-    // Nachtfall (Ultimate, Tier 2): Schattendomäne: Du bist unsichtbar und springst dreimal frei; jeder Sprung setzt ein Seelenmal.
-    "shadow.nightfall": { "enabled": true, "cooldownSeconds": 180, "radius": 10, "durationSeconds": 8,
-      "freeSteps": 3, "markDamageHearts": 2, "maxMarks": 3 },
+    // Schattenschritt (Primär): 3 Ladungen: hinter den Gegner springen und zuschlagen; der dritte Sprung richtet Geschwächte hin.
+    "shadow.shadow_step": { "enabled": true, "cooldownSeconds": 14, "charges": 3, "range": 16, "blockRange": 10,
+      "hitDamageHearts": 1.25, "finisherDamageHearts": 2.5, "executeBelow": 0.35,
+      "executeBonusHearts": 1.5 },
+    // Seelenketten (Sekundär): Kettet Gegner an dich: Sie bluten aus und du heilst. Nochmal: alle zu dir heranreißen.
+    "shadow.soul_ban": { "enabled": true, "cooldownSeconds": 35, "range": 14, "maxTargets": 3, "damageHearts": 0.75,
+      "durationSeconds": 7, "leashLength": 6, "drainHeartsPerSecond": 0.5,
+      "drainHealFactor": 0.5, "bonusHearts": 0.4, "yankDamageHearts": 1.5 },
+    // Albtraumgestalt (Ultimate, Tier 2): Verwandlung: Phantome wiederholen deine Treffer, du saugst Leben und richtest Geschwächte hin.
+    "shadow.nightfall": { "enabled": true, "cooldownSeconds": 150, "durationSeconds": 12, "maxExtraSeconds": 8,
+      "killExtraSeconds": 4, "killHealHearts": 3, "absorptionLevel": 1, "bonusHearts": 0.4,
+      "phantomDamageHearts": 0.75, "healHeartsPerHit": 0.5, "executeBelow": 0.25,
+      "executeBonusHearts": 1, "finaleRadius": 8, "finaleDamageHearts": 2.25 },
 
     // ---- Natur ----
     // Wurzelkraft (Passiv): Regeneration auf Gras, Moos und Laub.
     "nature.root_strength": { "enabled": true, "combatLockSeconds": 5 },
     // Reiche Ernte (Passiv, Tier 2): Glück, und Ernten verdoppeln sich manchmal.
     "nature.rich_harvest": { "enabled": true, "doubleHarvestChance": 0.25 },
-    // Rankenwurf (Primär): Auf Gegner: fesselt sie. Auf Blöcke: Ranke als Enterhaken, der dich hinzieht.
-    "nature.vine_snare": { "enabled": true, "cooldownSeconds": 18, "range": 16, "rootSeconds": 2, "damageHearts": 1,
-      "swingRange": 22, "swingCooldownFactor": 0.6 },
-    // Lotusgarten (Sekundär): Ein Lotus heilt dich und Verbündete; am Ende platzt er auf und stößt Gegner fort.
-    "nature.blossom_heal": { "enabled": true, "cooldownSeconds": 45, "radius": 5, "durationSeconds": 5,
-      "healHeartsPerSecond": 1, "bloomKnockback": 0.9 },
-    // Weltenbaum (Ultimate, Tier 2): Ein Baum heilt Verbündete und schlägt mit Wurzeln zu. Gegner können ihn fällen.
-    "nature.world_tree": { "enabled": true, "cooldownSeconds": 180, "radius": 9, "durationSeconds": 10,
-      "healHeartsPerSecond": 1, "rootDamageHearts": 1.5, "rootSeconds": 1,
-      "maxRootsPerTarget": 2, "absorptionSeconds": 15, "hitsToFell": 8 }
+    // Rankenpeitsche (Primär): 3 Ladungen: reißt Gegner zu dir (oder dich zum Block); die dritte fesselt und vergiftet.
+    "nature.vine_snare": { "enabled": true, "cooldownSeconds": 14, "charges": 3, "range": 15, "swingRange": 22,
+      "hitDamageHearts": 1.25, "finisherDamageHearts": 2.25, "rootSeconds": 1.2,
+      "poisonSeconds": 3 },
+    // Dornenklinge (Sekundär): Treffer heilen dich, vergiften und pflanzen Blutsamen. Nochmal: alle Samen platzen.
+    "nature.blossom_heal": { "enabled": true, "cooldownSeconds": 35, "durationSeconds": 9, "healHearts": 2,
+      "bonusHearts": 0.4, "lifestealHearts": 0.4, "poisonSeconds": 2, "maxSeeds": 5,
+      "seedDamageHearts": 0.6 },
+    // Waldwächter (Ultimate, Tier 2): Verwandlung: Du wächst und heilst dich, Wurzeln jagen den Gegner, Treffer schlagen Dornenwellen.
+    "nature.world_tree": { "enabled": true, "cooldownSeconds": 150, "durationSeconds": 12, "maxExtraSeconds": 8,
+      "killExtraSeconds": 4, "killHealHearts": 3, "absorptionLevel": 2, "growth": 0.25,
+      "bonusHearts": 0.5, "splashDamageHearts": 0.75, "healHeartsPerSecond": 0.4,
+      "rootEverySeconds": 1.75, "rootRange": 16, "rootDamageHearts": 0.75, "finaleRadius": 6,
+      "finaleDamageHearts": 1.75, "finaleHealHearts": 3 }
   },
 
   // Werkbank-Rezepte. pattern: 1–3 Zeilen, Leerzeichen = leeres Feld; key: Zeichen → Item-ID.

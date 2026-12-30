@@ -95,6 +95,11 @@ final class FabricLiving implements LivingHandle {
     }
 
     @Override
+    public double healthFraction() {
+        return entity.getHealth() / Math.max(1, entity.getMaxHealth());
+    }
+
+    @Override
     public boolean canHeal() {
         return entity.getHealth() < entity.getMaxHealth();
     }

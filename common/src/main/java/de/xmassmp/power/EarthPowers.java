@@ -4,6 +4,7 @@ import de.xmassmp.effect.DisplayHandle;
 import de.xmassmp.effect.DisplaySpec;
 import de.xmassmp.effect.DisplayTransform;
 import de.xmassmp.effect.Easing;
+import de.xmassmp.effect.EffectCanvas;
 import de.xmassmp.effect.EffectHandle;
 import de.xmassmp.effect.EffectTimeline;
 import de.xmassmp.effect.ParticleSpec;
@@ -12,24 +13,21 @@ import de.xmassmp.platform.LivingHandle;
 import de.xmassmp.util.Rgb;
 import de.xmassmp.util.Vec3;
 
-import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
-import java.util.UUID;
 import java.util.function.Predicate;
 
-/** Erde: Kontrolle und Schutz. */
+/** Erde: Wucht, Rüstung und Beben, die ihr Opfer verfolgen. */
 final class EarthPowers {
 
     private static final Rgb AMBER = Rgb.hex("#E07A1F");
     private static final Rgb SOIL = Rgb.hex("#6B4423");
+    private static final ParticleSpec DUST = ParticleSpec.transition(AMBER, SOIL, 1.4f);
 
     private EarthPowers() {
     }
 
     static List<Power> create(PowerRuntime runtime) {
-        return List.of(new ChainQuake(runtime), new RockOrbit(runtime), new TitanFist(runtime));
+        return List.of(new HuntingFissure(runtime), new RockOrbit(runtime), new TitanForm(runtime));
     }
 
     /** Aufgeworfene Erde an der Wellenfront. */
@@ -37,85 +35,162 @@ final class EarthPowers {
         return (c, r) -> {
             c.particlesAt(ParticleSpec.block("minecraft:dust_pillar", block).count(2).spread(0.12),
                     ground.drape(center, Shapes.ring(r, Power.around(r, 0.7), r * 0.3)));
-            c.particlesAt(ParticleSpec.transition(AMBER, SOIL, 1.5f),
-                    ground.drape(center, Shapes.ring(r, Power.around(r, 0.45), 0)));
+            c.particlesAt(DUST, ground.drape(center, Shapes.ring(r, Power.around(r, 0.45), 0)));
         };
+    }
+
+    /** Steinzacken brechen unter {@code at} hervor und sinken wieder ein. */
+    private static void spikes(Cast cast, Vec3 at, double size) {
+        String block = Power.groundBlock(cast, at);
+        DisplayHandle[] stone = new DisplayHandle[4];
+        cast.play(Power.timeline().sound(0, Power.snd("block.pointed_dripstone.land", 1.6, 0.6, "entity.evoker_fangs.attack", 1, 0.7,
+                "block.deepslate.break", 1.6, 0.6)).during(0, 16, (c, p, f) -> {
+                    if (f == 0) {
+                        c.particle(Power.crumbs(block, (int) (30 * size), 0.4 * size, 0.2), Power.up(0.2));
+                    }
+                    for (int i = 0; i < stone.length; i++) {
+                        double angle = i * Math.PI / 2 + 0.6;
+                        double out = i == 0 ? 0 : 0.65 * size;
+                        Vec3 base = at.add(Math.cos(angle) * out, 0, Math.sin(angle) * out);
+                        double tall = (i == 0 ? 2.1 : 1.3) * size;
+                        if (f == 0) {
+                            stone[i] = c.displayAt(DisplaySpec.block(i == 0 ? "minecraft:pointed_dripstone" : "minecraft:dripstone_block")
+                                    .transform(DisplayTransform.IDENTITY.withScale(new Vec3(0.5 * size, tall, 0.5 * size))
+                                            .withRotation(i * 50, i == 0 ? 0 : 18, 0)), base.add(0, -tall, 0));
+                        } else if (f == 1) {
+                            stone[i].moveTo(base.add(0, tall * 0.42, 0), 2);
+                        } else if (f == 11) {
+                            stone[i].moveTo(base.add(0, -tall, 0), 4);
+                        }
+                    }
+                }).build(), at);
     }
 
     // ------------------------------------------------------------------ Primär
 
-    /** Schockwelle am Boden; wer getroffen wird, löst selbst ein Nachbeben aus. Springen weicht aus. */
-    private static final class ChainQuake extends Power {
-        private static final int AFTERSHOCK_DELAY = 12;
-
-        ChainQuake(PowerRuntime runtime) {
+    /** Spalte, die dem Gegner nachläuft; der Abschluss schleudert ihn hoch und ein Fels schlägt ihn herunter. */
+    private static final class HuntingFissure extends Power {
+        HuntingFissure(PowerRuntime runtime) {
             super(runtime, "earth.quake", 1);
         }
 
         @Override
         void cast(Cast cast) {
-            double radius = cast.radius("radius");
-            Vec3 center = cast.origin;
-            String block = groundBlock(cast, center);
-            Set<Object> shocked = new HashSet<>();
-            // Kurzes Ausholen: hochgerissene Splitter, dann der Stampfer.
-            EffectTimeline.Builder t = timeline()
-                    .sound(0, snd("block.gravel.break", 1.2, 0.5, "entity.iron_golem.attack", 1, 0.6))
-                    .sound(6, snd("entity.generic.explode", 0.8, 0.5, "block.deepslate.break", 2, 0.5,
-                            "entity.warden.attack_impact", 1.2, 0.6, "block.rooted_dirt.break@4", 2, 0.6));
-            t.during(0, 6, Easing.EASE_IN, (c, p, f) -> {
-                c.particles(crumbs(block, 1, 0.05, 0), Shapes.offset(Shapes.ring(1.4 - 0.8 * p, 12, f * 0.5), up(0.2 + 1.8 * p)));
-                Sigils.draw(c, cast.ground, cast.crystal, center, radius, f * 0.05, p);
-            });
-            wave(t, 6, 12, cast, center, radius, 2, debris(cast.ground, center, block), target -> {
-                if (!target.isOnGround()) {
-                    return;
-                }
-                shake(cast, target, cast.number("damageHearts"));
-                shocked.add(target.uuid());
-                aftershock(cast, target, shocked);
-            });
-            t.during(18, 24, (c, p, f) -> {
-                if (f % 4 == 0) {
-                    c.particlesAt(crumbs(block, 1, 0.1, 0), cast.ground.drape(center, Shapes.star(radius * 0.9, 7, 3, 4, f)));
-                }
-            });
-            cast.play(t.build(), center);
+            LivingHandle target = cast.prey(cast.number("range"));
+            if (target != null) {
+                Hunt.mark(cast, target, 30, ParticleSpec.dust(AMBER, 1f));
+            }
+            cast.self.addEffect("minecraft:speed", 40, 1, false);
+            if (!runtime.isRooted(cast.self)) {
+                cast.self.push(cast.heading().scale(0.45));
+            }
+            double reach = cast.number("range");
+            Vec3[] at = {cast.origin};
+            Vec3[] dir = {cast.heading()};
+            double[] run = {0};
+            EffectHandle[] crack = new EffectHandle[1];
+            crack[0] = cast.play(timeline().sound(0, snd("entity.iron_golem.attack", 1.2, 0.6, "block.gravel.break", 1.4, 0.5,
+                    "entity.generic.explode", 0.5, 0.6)).during(0, 34, (c, p, f) -> {
+                        for (int i = 0; i < 2; i++) {
+                            if (cast.reachable(target)) {
+                                Vec3 to = target.position().subtract(at[0]);
+                                Vec3 flat = new Vec3(to.x(), 0, to.z());
+                                if (flat.length() > 0.1) {
+                                    dir[0] = flat.normalize();
+                                }
+                            }
+                            Vec3 next = at[0].add(dir[0].scale(0.5));
+                            double y = cast.host.groundY(cast.world, next, 2, 4);
+                            at[0] = new Vec3(next.x(), Double.isNaN(y) ? next.y() : y, next.z());
+                            run[0] += 0.5;
+                            Vec3 zig = dir[0].cross(Vec3.UP).scale((f * 2 + i) % 2 == 0 ? 0.25 : -0.25);
+                            String block = groundBlock(cast, at[0]);
+                            c.particleAt(ParticleSpec.block("minecraft:dust_pillar", block).count(5).spread(0.15), at[0].add(zig));
+                            c.particleAt(crumbs(block, 6, 0.2, 0.1), at[0].add(zig).add(0, 0.2, 0));
+                            c.particleAt(DUST, at[0].add(zig).add(0, 0.15, 0));
+                        }
+                        if (f % 3 == 0) {
+                            c.soundAt(snd("block.deepslate.break", 1.4, 0.6 + 0.02 * f), at[0]);
+                        }
+                        LivingHandle caught = cast.foesInCircle(at[0], 1.1, 3).stream().findFirst().orElse(null);
+                        if (caught != null || run[0] >= reach * 1.6) {
+                            crack[0].cancel();
+                            erupt(cast, caught, at[0]);
+                        }
+                    }).build(), cast.origin);
         }
 
-        private static void shake(Cast cast, LivingHandle target, double hearts) {
-            cast.hurt(target, hearts);
-            target.push(new Vec3(0, 0.38, 0));
-            cast.slow(target, cast.scaledSeconds("slownessSeconds"), 2);
+        private void erupt(Cast cast, LivingHandle caught, Vec3 at) {
+            spikes(cast, at, cast.isFinisher() ? 1.4 : 1);
+            if (!cast.isFinisher()) {
+                FormPower.splash(cast, at.add(0, 0.9, 0), 1.8, cast.comboDamage(), null, foe -> {
+                    foe.push(new Vec3(0, 0.42, 0));
+                    cast.slow(foe, cast.scaledSeconds("slownessSeconds"), 2);
+                });
+                return;
+            }
+            if (caught == null) {
+                return;
+            }
+            cast.hurt(caught, cast.comboDamage() * 0.4);
+            caught.push(new Vec3(0, cast.control(caught, 20) > 0 ? 0.95 : 0.4, 0));
+            boulder(cast, caught);
         }
 
-        private void aftershock(Cast cast, LivingHandle source, Set<Object> shocked) {
-            double radius = cast.radius("aftershockRadius");
-            Vec3 center = source.position();
-            GroundMap ground = new GroundMap(cast.host, cast.world, center.y(), 3, 4);
-            String block = groundBlock(cast, center);
-            EffectTimeline.Builder t = timeline()
-                    .sound(AFTERSHOCK_DELAY, snd("entity.generic.explode", 0.5, 0.9, "block.deepslate.break", 1.4, 0.7));
-            t.during(0, AFTERSHOCK_DELAY, (c, p, f) -> c.particlesAt(ParticleSpec.dust(AMBER, 1.1f), ground.drape(center,
-                    Shapes.star(radius * p + 0.3, 4, 1, 5, f * 0.12))));
-            wave(t, AFTERSHOCK_DELAY, 6, cast, center, radius, 2, debris(ground, center, block), target -> {
-                // Jeder nimmt höchstens einmal Nachbeben-Schaden, die Kette endet also von selbst.
-                if (!target.uuid().equals(source.uuid()) && target.isOnGround() && shocked.add("n" + target.uuid())) {
-                    shake(cast, target, cast.number("aftershockDamageHearts"));
-                }
-            });
-            cast.play(t.build(), center);
+        /** Der Fels hängt über dem Gegner, egal wohin er flieht, und kracht dann herunter. */
+        private void boulder(Cast cast, LivingHandle target) {
+            DisplayHandle[] rock = new DisplayHandle[2];
+            EffectHandle[] fall = new EffectHandle[1];
+            double[] height = {5.5};
+            fall[0] = cast.play(timeline().sound(0, snd("block.stone.place", 2, 0.5)).sound(8, snd("entity.phantom.swoop", 1.2, 0.5))
+                    .during(0, 26, (c, p, f) -> {
+                        if (f > 8) {
+                            height[0] -= 0.25 + (f - 8) * 0.12;
+                        }
+                        Vec3 at = target.center().add(0, Math.max(0.3, height[0]), 0);
+                        if (f == 0) {
+                            rock[0] = c.displayAt(DisplaySpec.block("minecraft:cobbled_deepslate").scale(0.1).glow(AMBER), at);
+                            rock[1] = c.displayAt(DisplaySpec.block("minecraft:raw_copper_block").scale(0.1), at);
+                        } else {
+                            rock[0].moveTo(at, 1);
+                            rock[1].moveTo(at, 1);
+                            if (f == 1) {
+                                rock[0].transform(DisplayTransform.scaled(1.8).withRotation(40, 30, 0), 7);
+                                rock[1].transform(DisplayTransform.scaled(1.45).withRotation(10, 60, 40), 7);
+                            }
+                        }
+                        c.particleAt(crumbs("minecraft:cobbled_deepslate", 5, 0.7, 0.02), at);
+                        c.particlesAt(DUST, Shapes.offset(Shapes.ring(1.1, 10, f * 0.3), target.position().add(0, 0.1, 0)));
+                        if (height[0] <= 0.3 || f == 25) {
+                            fall[0].cancel();
+                            Vec3 center = target.position();
+                            GroundMap ground = new GroundMap(cast.host, cast.world, center.y(), 2, 6);
+                            cast.hurt(target, cast.comboDamage() * 0.6);
+                            target.setVelocity(new Vec3(0, -1.1, 0));
+                            cast.slow(target, cast.scaledSeconds("slownessSeconds"), 3);
+                            EffectTimeline.Builder t = timeline().sound(0, snd("entity.generic.explode", 1, 0.6,
+                                    "entity.warden.attack_impact", 1.6, 0.6, "block.anvil.land", 0.4, 0.5));
+                            t.at(0, k -> k.particle(crumbs("minecraft:cobbled_deepslate", 70, 0.8, 0.35), up(0.8)));
+                            wave(t, 0, 5, cast, center, 3, 3, debris(ground, center, groundBlock(cast, center)), foe -> {
+                                if (!foe.uuid().equals(target.uuid())) {
+                                    cast.hurt(foe, cast.comboDamage() * 0.4);
+                                    Cast.knock(foe, center, 0.4, 0.35);
+                                }
+                            });
+                            cast.play(t.build(), center);
+                        }
+                    }).build(), cast.origin);
         }
     }
 
     // ------------------------------------------------------------------ Sekundär
 
-    /** Drei kreisende Felsen: jeder schluckt einen Treffer oder wird geworfen. */
+    /** Drei kreisende Felsen: blocken je einen Schlag oder jagen als Geschoss den Gegner; Treffer wuchten schwer. */
     private static final class RockOrbit extends Power {
         private static final int ROCKS = 3;
         private static final int BLOCK_LOCK_TICKS = 20;
-        private static final int THROW_DELAY = 8;
-        private static final double ORBIT = 1.9;
+        private static final int THROW_DELAY = 6;
+        private static final double ORBIT = 1.7;
         private static final String[] BLOCKS = {"minecraft:cobbled_deepslate", "minecraft:mossy_cobblestone", "minecraft:raw_copper_block"};
 
         RockOrbit(PowerRuntime runtime) {
@@ -132,27 +207,28 @@ final class EarthPowers {
             EffectHandle[] orbit = new EffectHandle[1];
 
             Predicate<LivingHandle> shield = attacker -> {
-                if (runtime.now() - times[0] < BLOCK_LOCK_TICKS) {
-                    return false;
-                }
                 int rock = next(alive);
-                if (rock < 0) {
+                if (rock < 0 || runtime.now() - times[0] < BLOCK_LOCK_TICKS) {
                     return false;
                 }
                 times[0] = runtime.now();
                 Vec3 at = position(cast, rock, frame[0]);
-                spend(cast, rocks, alive, rock, orbit);
-                cast.play(timeline().sound(0, snd("item.shield.block", 1.2, 0.6, "block.stone.break", 1.4, 0.7,
-                                "entity.item.break", 0.8, 0.7))
+                spend(cast, rocks, alive, rock);
+                cast.play(timeline().sound(0, snd("item.shield.block", 1.2, 0.6, "block.stone.break", 1.4, 0.7))
                         .at(0, c -> {
                             c.particle(crumbs(BLOCKS[rock], 30, 0.3, 0.15), Vec3.ZERO);
                             c.particles(ParticleSpec.dust(AMBER, 1.2f), Shapes.sphere(0.7, 18));
-                            c.particle(p("crit", 14, 0.2, 0.4), Vec3.ZERO);
                         }).build(), at);
                 return true;
             };
             runtime.shield(cast.player.uuid(), shield);
             cast.onEnd(() -> runtime.unshield(cast.player.uuid(), shield));
+            runtime.arm(cast, new PowerRuntime.Weapon(cast.number("bonusHearts"), (foe, count) -> {
+                Cast.knock(foe, cast.player.position(), 0.25, 0.1);
+                Hunt.slash(cast, foe.center(), cast.player.lookDirection(), 1.4, count % 2 == 0 ? 0.5 : -0.5, DUST);
+                cast.play(timeline().sound(0, snd("block.deepslate.break", 1.2, 0.6))
+                        .at(0, c -> c.particle(crumbs("minecraft:cobbled_deepslate", 18, 0.3, 0.2), Vec3.ZERO)).build(), foe.center());
+            }));
 
             orbit[0] = cast.play(timeline()
                     .sound(0, snd("block.stone.place", 1.5, 0.5, "entity.iron_golem.repair", 1, 0.6, "block.gravel.break@4", 1.2, 0.6))
@@ -168,44 +244,37 @@ final class EarthPowers {
                             } else {
                                 rocks[i].moveTo(at, 2);
                                 if (f % 4 == 1) {
-                                    rocks[i].transform(DisplayTransform.scaled(0.75).withRotation(f * 9 + i * 40, f * 5, i * 30), 4);
+                                    rocks[i].transform(DisplayTransform.scaled(0.7).withRotation(f * 9 + i * 40, f * 5, i * 30), 4);
                                 }
                             }
                             c.particleAt(crumbs(BLOCKS[i], 1, 0.1, 0), at.add(0, -0.3, 0));
                         }
                         if (f % 3 == 0) {
                             c.particles(ParticleSpec.transition(AMBER, SOIL, 0.8f),
-                                    Shapes.offset(Shapes.ring(ORBIT, 20, f * 0.12), up(0.15)));
-                        }
-                        if (f == duration - 1) {
-                            c.sound(snd("block.gravel.break", 1, 0.6));
-                            c.particles(crumbs("minecraft:cobblestone", 3, 0.2, 0.05), Shapes.offset(Shapes.ring(ORBIT, 9, 0), up(1)));
+                                    Shapes.offset(Shapes.ring(ORBIT, 18, f * 0.12), up(0.15)));
+                            Hunt.blade(cast, c, ParticleSpec.dust(AMBER, 0.8f), p("crit"), f);
                         }
                     }).build(), cast.player::position);
 
             cast.recast(duration, ROCKS, () -> {
-                if (runtime.now() - times[1] < THROW_DELAY) {
-                    return false;
-                }
                 int rock = next(alive);
-                if (rock < 0) {
+                if (rock < 0 || runtime.now() - times[1] < THROW_DELAY) {
                     return false;
                 }
                 times[1] = runtime.now();
                 Vec3 from = position(cast, rock, frame[0]);
-                spend(cast, rocks, alive, rock, orbit);
+                spend(cast, rocks, alive, rock);
                 hurl(cast, BLOCKS[rock], from);
                 return true;
             });
         }
 
-        private void spend(Cast cast, DisplayHandle[] rocks, boolean[] alive, int rock, EffectHandle[] orbit) {
+        private void spend(Cast cast, DisplayHandle[] rocks, boolean[] alive, int rock) {
             alive[rock] = false;
             if (rocks[rock] != null) {
                 rocks[rock].remove();
             }
             if (next(alive) < 0) {
-                orbit[0].cancel();
                 runtime.closeRecast(cast.player.uuid(), cast.id);
             }
         }
@@ -220,225 +289,153 @@ final class EarthPowers {
         }
 
         private static Vec3 position(Cast cast, int index, int frame) {
-            double angle = frame * 0.13 + index * 2 * Math.PI / ROCKS;
+            double angle = frame * 0.16 + index * 2 * Math.PI / ROCKS;
             return cast.player.position().add(Math.cos(angle) * ORBIT, 1.1 + Math.sin(frame * 0.09 + index * 2) * 0.35,
                     Math.sin(angle) * ORBIT);
         }
 
         private void hurl(Cast cast, String block, Vec3 from) {
-            // Auf den Punkt unter dem Fadenkreuz zielen, nicht parallel zum Blick.
-            Vec3 aim = cast.host.raycast(cast.world, cast.player.eyePosition(), cast.player.lookDirection(), 30).point();
-            Vec3[] state = {from, aim.subtract(from).normalize().scale(1.35)};
+            LivingHandle target = cast.prey(cast.number("range"));
+            Vec3 aim = target != null ? target.center()
+                    : cast.host.raycast(cast.world, cast.player.eyePosition(), cast.player.lookDirection(), 30).point();
             DisplayHandle[] rock = new DisplayHandle[1];
-            EffectHandle[] flight = new EffectHandle[1];
-            flight[0] = cast.play(timeline().sound(0, snd("entity.snowball.throw", 1.2, 0.5, "entity.iron_golem.attack", 1, 0.8))
-                    .during(0, 45, (c, p, f) -> {
-                        if (f == 0) {
-                            rock[0] = c.displayAt(DisplaySpec.block(block).scale(0.85).glow(AMBER), state[0]);
-                            return;
-                        }
-                        var wall = cast.host.raycast(cast.world, state[0], state[1].normalize(), state[1].length());
-                        state[0] = wall.point();
-                        state[1] = state[1].add(0, -0.03, 0);
-                        rock[0].moveTo(state[0], 1);
-                        if (f % 2 == 0) {
-                            rock[0].transform(DisplayTransform.scaled(0.85).withRotation(f * 40, f * 35, 0), 2);
-                        }
-                        c.particleAt(crumbs(block, 4, 0.2, 0.02), state[0]);
-                        c.particleAt(ParticleSpec.transition(AMBER, SOIL, 1.4f).count(3).spread(0.2), state[0]);
-                        LivingHandle direct = cast.foes(state[0], 1.3).stream()
-                                .min(Comparator.comparingDouble(foe -> foe.center().subtract(state[0]).length())).orElse(null);
-                        if (direct != null || wall.hit()) {
-                            flight[0].cancel();
-                            shatter(cast, block, state[0], direct);
-                        }
-                    }).build(), from);
-        }
-
-        private void shatter(Cast cast, String block, Vec3 at, LivingHandle direct) {
-            double radius = cast.radius("splashRadius");
-            if (direct != null) {
-                cast.hurt(direct, cast.number("directDamageHearts"));
-                cast.slow(direct, cast.scaledSeconds("slownessSeconds"), 2);
-                Cast.knock(direct, cast.player.position(), 0.45, 0.25);
-            }
-            for (LivingHandle foe : cast.foes(at, radius)) {
-                if (direct == null || !foe.uuid().equals(direct.uuid())) {
-                    cast.hurt(foe, cast.number("splashDamageHearts"));
+            cast.play(timeline().sound(0, snd("entity.snowball.throw", 1.2, 0.5, "entity.iron_golem.attack", 1, 0.8)).build(), from);
+            Hunt.homing(cast, from, aim.subtract(from), target, 1.25, 0.25, 40, (c, at, dir, f) -> {
+                if (f == 0) {
+                    rock[0] = c.displayAt(DisplaySpec.block(block).scale(0.75).glow(AMBER), at);
+                } else {
+                    rock[0].moveTo(at, 1);
+                    if (f % 2 == 0) {
+                        rock[0].transform(DisplayTransform.scaled(0.75).withRotation(f * 40, f * 30, 0), 2);
+                    }
                 }
-            }
-            cast.play(timeline().sound(0, snd("entity.generic.explode", 0.6, 1.2, "block.stone.break", 2, 0.6))
-                    .during(0, 5, Easing.EASE_OUT, (c, p, f) -> {
-                        if (f == 0) {
-                            c.particle(crumbs(block, 45, 0.4, 0.25), Vec3.ZERO);
-                            c.particle(p("explosion"), Vec3.ZERO);
-                        }
-                        c.particles(ParticleSpec.transition(AMBER, SOIL, 1.4f), Shapes.sphere(0.3 + radius * p, 34));
-                    }).build(), at);
+                c.particleAt(crumbs(block, 4, 0.2, 0.02), at);
+                c.particlesAt(DUST, Shapes.line(at, at.subtract(dir.scale(1.4)), 5));
+            }, (at, foe) -> {
+                if (rock[0] != null) {
+                    rock[0].remove();
+                }
+                if (foe != null) {
+                    cast.hurt(foe, cast.number("throwDamageHearts"));
+                    Cast.knock(foe, cast.player.position(), 0.35, 0.25);
+                    cast.slow(foe, cast.scaledSeconds("slownessSeconds"), 2);
+                }
+                FormPower.splash(cast, at, 2.2, cast.number("throwDamageHearts") * 0.5, foe, other -> { });
+                cast.play(timeline().sound(0, snd("entity.generic.explode", 0.6, 1, "block.stone.break", 2, 0.6)).at(0, c -> {
+                    c.particle(crumbs(block, 45, 0.4, 0.25), Vec3.ZERO);
+                    c.particles(DUST, Shapes.sphere(1, 26));
+                }).build(), at);
+            });
         }
     }
 
     // ------------------------------------------------------------------ Ultimate
 
-    /** Steinfaust aus dem Himmel, drei Schockwellen und Tropfstein-Säulen unter den Gegnern. */
-    private static final class TitanFist extends Power {
-        private static final int CHARGE = 36;
-        private static final int STRIKE = 5;
-        private static final double HOVER = 11;
-        /** Faust aus Blöcken: x = Schlagrichtung quer, Blockgröße. */
-        private static final double[][] FIST = {
-                {0, 0, 0, 2.6}, {-1.25, -0.9, 1.1, 1.05}, {-0.42, -1, 1.15, 1.1}, {0.42, -1, 1.15, 1.1}, {1.25, -0.9, 1.1, 1.05},
-                {-1.5, -0.3, 0.2, 1.1}, {0, 1.7, -0.1, 1.9}, {0, 3.2, -0.1, 1.6}, {0, 4.6, -0.1, 1.4}};
-        private static final String[] SKIN = {"minecraft:deepslate_bricks", "minecraft:polished_deepslate", "minecraft:tuff_bricks",
-                "minecraft:polished_deepslate", "minecraft:tuff_bricks", "minecraft:polished_deepslate", "minecraft:cobbled_deepslate",
-                "minecraft:raw_gold_block", "minecraft:cobbled_deepslate"};
+    /** Titan: Der Anwender wächst, jeder Schlag bebt und jede Landung ist ein Stampfer. */
+    private static final class TitanForm extends FormPower {
+        private static final String SCALE = "minecraft:scale";
+        private static final String GROW = "earth_growth";
+        private static final String[] ARMOR = {"minecraft:cobbled_deepslate", "minecraft:raw_copper_block", "minecraft:mossy_cobblestone",
+                "minecraft:magma_block"};
 
-        TitanFist(PowerRuntime runtime) {
-            super(runtime, "earth.titan_slam", 3);
-        }
-
-        private static Vec3 impactPoint(Cast cast) {
-            Vec3 ahead = cast.origin.add(cast.heading().scale(4));
-            double y = cast.host.groundY(cast.world, ahead, 4, 8);
-            return Double.isNaN(y) ? cast.origin : new Vec3(ahead.x(), y, ahead.z());
+        TitanForm(PowerRuntime runtime) {
+            super(runtime, "earth.titan_slam");
         }
 
         @Override
-        String problem(Cast cast) {
-            return cast.isProtected(impactPoint(cast)) ? PROTECTED : null;
-        }
-
-        @Override
-        void cast(Cast cast) {
-            Vec3 center = impactPoint(cast);
-            GroundMap ground = new GroundMap(cast.host, cast.world, center.y(), 5, 8);
-            String block = groundBlock(cast, center);
-            double radius = cast.radius("radius");
-            float yaw = (float) -Math.toDegrees(Math.atan2(cast.heading().x(), cast.heading().z()));
-            Vec3 side = cast.heading().cross(Vec3.UP);
-            DisplayHandle[] parts = new DisplayHandle[FIST.length];
-            cast.interruptibleFor(CHARGE);
-            runtime.preventFall(cast.player.uuid(), CHARGE + 60);
-
-            EffectTimeline.Builder t = timeline()
-                    .sound(0, snd("entity.warden.emerge", 1.6, 0.8, "block.beacon.activate", 1.5, 0.5, "block.deepslate.place@10", 2, 0.5,
-                            "block.deepslate.place@18", 2, 0.6, "block.deepslate.place@26", 2, 0.7))
-                    .sound(CHARGE - 4, snd("entity.ravager.roar", 1.5, 0.6))
-                    .sound(CHARGE + STRIKE, snd("entity.generic.explode", 3, 0.5, "entity.lightning_bolt.impact", 2, 0.5,
-                            "entity.warden.sonic_boom", 1.2, 0.6, "block.deepslate.break@3", 3, 0.5));
-            t.during(0, CHARGE + STRIKE, (c, p, f) -> {
-                double y = HOVER;
-                if (f >= CHARGE) {
-                    double fall = (f - CHARGE + 1.0) / STRIKE;
-                    y = HOVER * (1 - fall * fall) + 1.2 * fall;
-                } else if (f > CHARGE - 8) {
-                    y = HOVER + (f - CHARGE + 8) * 0.18; // Ausholen
-                }
-                for (int i = 0; i < FIST.length; i++) {
-                    double[] part = FIST[i];
-                    Vec3 offset = side.scale(part[0]).add(cast.heading().scale(part[2])).add(0, y + part[1], 0);
-                    // Die Teile fliegen nacheinander aus dem Boden zusammen.
-                    double join = Easing.EASE_OUT.apply(Math.min(1, Math.max(0, (f - i * 2.2) / 14)));
-                    double scatter = i * 2.4;
-                    Vec3 origin = new Vec3(Math.cos(scatter) * radius * 0.7, 0, Math.sin(scatter) * radius * 0.7);
-                    Vec3 at = origin.lerp(offset, join);
-                    if (f == 0) {
-                        DisplaySpec spec = DisplaySpec.block(SKIN[i]).transform(DisplayTransform.scaled(part[3]).withRotation(yaw, 0, 0));
-                        parts[i] = c.display(i == 0 || i == 7 ? spec.glow(AMBER) : spec, at);
-                    } else {
-                        parts[i].moveTo(center.add(at), 1);
-                    }
-                    if (join > 0 && join < 1) {
-                        c.particle(crumbs(SKIN[i], 2, 0.3, 0), at);
-                    }
-                }
-                if (f % 4 == 0) {
-                    Sigils.draw(c, ground, cast.crystal, center, radius, f * 0.02, Math.min(1, p * 1.6));
-                }
-                if (f < CHARGE) {
-                    // Der Anwender wird auf einer Erdsäule angehoben.
-                    double lift = cast.player.position().y() - cast.origin.y();
-                    cast.self.setVelocity(new Vec3(0, lift < 3.5 ? 0.3 : 0.04, 0));
-                    c.particleAt(crumbs(block, 6, 0.4, 0.02), cast.player.position().add(0, -0.3, 0));
-                    c.particlesAt(ParticleSpec.transition(AMBER, SOIL, 1.2f), Shapes.offset(
-                            Shapes.spiral(0.9, 1.8, 1, 10, f * 0.4), cast.player.position()));
-                } else {
-                    c.particle(p("cloud", 8, 1, 0.02).visibleFromAfar(), up(y + 3));
-                    if (f == CHARGE) {
-                        cast.self.setVelocity(new Vec3(0, -1.2, 0));
-                    }
-                }
-            });
-            int impact = CHARGE + STRIKE;
-            double[] bands = {radius / 3, radius * 2 / 3, radius};
-            String[] damage = {"innerDamageHearts", "middleDamageHearts", "outerDamageHearts"};
-            Set<UUID> hit = new HashSet<>();
-            for (int i = 0; i < 3; i++) {
-                double hearts = cast.number(damage[i]);
-                wave(t, impact + i * 4, 9, cast, center, bands[i], 4, debris(ground, center, block), target -> {
-                    if (hit.add(target.uuid())) {
-                        cast.hurt(target, hearts);
-                        cast.slow(target, cast.scaledSeconds("slownessSeconds"), 3);
-                        Cast.knock(target, center, 0.35, 0.7);
-                    }
-                });
+        void gather(Cast cast, EffectCanvas c, double p, int f) {
+            if (f == 0) {
+                c.sound(snd("block.gravel.break", 2, 0.5, "entity.iron_golem.repair", 1.4, 0.5, "entity.warden.heartbeat@8", 2, 0.6));
             }
-            t.at(impact, c -> {
-                c.particle(ParticleSpec.flash(AMBER).visibleFromAfar(), up(1));
-                c.particle(p("explosion_emitter").visibleFromAfar(), up(1));
-                c.particle(crumbs(block, 160, 2, 0.4).visibleFromAfar(), up(0.5));
-                c.particles(p("campfire_cosy_smoke").speed(0.02), Shapes.offset(Shapes.ring(2.5, 24, 0), up(0.5)));
-                pillars(cast, center, radius);
-            });
-            // Die Faust steckt noch kurz im Boden und zerfällt dann.
-            t.during(impact, 34, (c, p, f) -> {
-                if (f == 26) {
-                    c.sound(snd("block.deepslate.break", 2, 0.6));
-                    for (int i = 0; i < parts.length; i++) {
-                        parts[i].transform(DisplayTransform.scaled(0.02).withRotation(yaw, 90, 0), 8);
-                        c.particle(crumbs(SKIN[i], 14, 0.6, 0.05), up(1.2 + FIST[i][1]));
-                    }
+            String block = groundBlock(cast, cast.player.position());
+            c.particles(crumbs(block, 2, 0.1, 0.02), Shapes.offset(Shapes.ring(2 - 1.4 * p, 10, f * 0.4), up(0.1 + 1.9 * p)));
+            c.particles(DUST, Shapes.offset(Shapes.star(1.8, 4, 1, 4, f * 0.1), up(0.1)));
+        }
+
+        @Override
+        void transform(Body body) {
+            Cast cast = body.cast;
+            cast.onEnd(() -> cast.self.unmodify(SCALE, GROW));
+            stomp(cast, cast.number("finaleRadius"), 0);
+            cast.play(timeline().sound(0, snd("entity.warden.roar", 1.4, 0.7, "block.anvil.land", 0.6, 0.5)).build(), cast.player::position);
+        }
+
+        @Override
+        List<Boost> boosts() {
+            return List.of(new Boost("minecraft:attack_damage", 0.3, true), new Boost("minecraft:knockback_resistance", 1, false),
+                    new Boost("minecraft:armor", 6, false), new Boost("minecraft:step_height", 0.9, false),
+                    new Boost("minecraft:entity_interaction_range", 0.75, false), new Boost("minecraft:movement_speed", 0.12, true));
+        }
+
+        @Override
+        void live(Body body, EffectCanvas c, int f) {
+            Cast cast = body.cast;
+            if (f % 5 == 0) {
+                // In niedrigen Gängen bleibt er klein, sonst steckt er in der Decke.
+                boolean room = cast.host.clearPath(cast.world, cast.player.position().add(0, 0.6, 0), cast.player.position().add(0, 3, 0));
+                if (room) {
+                    cast.self.modify(SCALE, GROW, cast.number("growth"), true);
+                } else {
+                    cast.self.unmodify(SCALE, GROW);
                 }
+            }
+            for (int i = 0; i < ARMOR.length; i++) {
+                int side = i % 2 == 0 ? 1 : -1;
+                Vec3 at = i < 2 ? beside(cast, 0.85 * side, -0.1, 2.1) : beside(cast, 0.95 * side, 0.35, 1.1);
+                if (f == 0) {
+                    body.parts.add(c.displayAt(DisplaySpec.block(ARMOR[i]).scale(i < 2 ? 0.55 : 0.45).glow(AMBER), at));
+                } else {
+                    body.parts.get(i).moveTo(at, 1);
+                }
+            }
+            if (f % 4 == 0) {
+                c.particle(crumbs("minecraft:cobbled_deepslate", 3, 0.5, 0), up(1.4));
+                c.particles(DUST, Shapes.offset(Shapes.ring(0.9, 8, f * 0.1), up(0.1)));
+            }
+            boolean grounded = cast.self.isOnGround();
+            if (grounded && body.flag && runtime.now() >= body.timer) {
+                body.timer = runtime.now() + cast.seconds("stompPauseSeconds");
+                stomp(cast, cast.radius("stompRadius"), cast.number("stompDamageHearts"));
+            }
+            body.flag = !grounded;
+        }
+
+        private void stomp(Cast cast, double radius, double hearts) {
+            Vec3 center = cast.player.position();
+            GroundMap ground = new GroundMap(cast.host, cast.world, center.y(), 3, 4);
+            EffectTimeline.Builder t = timeline().sound(0, snd("entity.generic.explode", 0.7, 0.6, "entity.ravager.step", 2, 0.5,
+                    "block.deepslate.break", 2, 0.5));
+            wave(t, 0, 6, cast, center, radius, 2.5, debris(ground, center, groundBlock(cast, center)), foe -> {
+                cast.hurt(foe, hearts);
+                foe.push(new Vec3(0, 0.4, 0));
             });
             cast.play(t.build(), center);
         }
 
-        private void pillars(Cast cast, Vec3 center, double radius) {
-            cast.foesInCircle(center, radius + 2, 6).stream().limit((long) cast.number("pillarTargets")).forEach(target -> {
-                Vec3[] spot = {null};
-                Set<UUID> pierced = new HashSet<>();
-                DisplayHandle[] stone = new DisplayHandle[3];
-                cast.play(timeline()
-                        .at(14, c -> spot[0] = target.position())
-                        .during(14, 12, (c, p, f) -> {
-                            Vec3 floor = new GroundMap(cast.host, cast.world, spot[0].y(), 2, 6).snap(spot[0]);
-                            for (Vec3 v : Shapes.star(1.1, 3, 1, 5, f * 0.2)) {
-                                c.particleAt(ParticleSpec.dust(AMBER, 1f), floor.add(v));
-                            }
-                            spot[0] = floor;
-                        })
-                        .during(26, 34, (c, p, f) -> {
-                            if (f == 0) {
-                                c.soundAt(snd("block.pointed_dripstone.land", 2, 0.6, "entity.evoker_fangs.attack", 1.2, 0.6), spot[0]);
-                                c.particleAt(crumbs("minecraft:dripstone_block", 40, 0.4, 0.2), spot[0]);
-                                double[] size = {1.1, 0.85, 0.8};
-                                for (int i = 0; i < 3; i++) {
-                                    stone[i] = c.displayAt(DisplaySpec.block(i == 2 ? "minecraft:pointed_dripstone" : "minecraft:dripstone_block")
-                                            .scale(size[i]), spot[0].add(0, -2.4 + i * 0.9, 0));
-                                }
-                                for (LivingHandle foe : cast.foesInCircle(spot[0], 1.2, 3)) {
-                                    if (pierced.add(foe.uuid())) {
-                                        cast.hurt(foe, cast.number("pillarDamageHearts"));
-                                        foe.push(new Vec3(0, 0.55, 0));
-                                    }
-                                }
-                            } else if (f == 1 || f == 26) {
-                                for (int i = 0; i < 3; i++) {
-                                    stone[i].moveTo(spot[0].add(0, (f == 1 ? 0.4 : -2.4) + i * 0.9, 0), f == 1 ? 3 : 7);
-                                }
-                            }
-                        }).build(), center);
-            });
+        @Override
+        void strike(Body body, LivingHandle target, int count) {
+            Cast cast = body.cast;
+            Hunt.slash(cast, target.center(), cast.player.lookDirection(), 2.2, count % 2 == 0 ? 0.4 : -0.4, DUST);
+            splash(cast, target.center(), 3, cast.number("splashDamageHearts"), target, foe -> foe.push(new Vec3(0, 0.3, 0)));
+            cast.play(timeline().sound(0, snd("entity.warden.attack_impact", 1.4, 0.7)).during(0, 4, Easing.EASE_OUT, (c, p, f) -> {
+                if (f == 0) {
+                    c.particle(crumbs("minecraft:cobbled_deepslate", 30, 0.4, 0.3), Vec3.ZERO);
+                }
+                c.particles(DUST, Shapes.ring(0.5 + 2.5 * p, 24, 0));
+            }).build(), target.center());
+            if (count % 3 == 0) {
+                target.push(new Vec3(0, cast.control(target, 20) > 0 ? 0.75 : 0.2, 0));
+                spikes(cast, target.position(), 0.9);
+            }
+        }
+
+        @Override
+        void finale(Body body) {
+            Cast cast = body.cast;
+            stomp(cast, cast.radius("finaleRadius"), cast.number("finaleDamageHearts"));
+            for (LivingHandle foe : cast.foes(cast.self.center(), cast.radius("finaleRadius"))) {
+                spikes(cast, foe.position(), 1);
+            }
         }
     }
 }

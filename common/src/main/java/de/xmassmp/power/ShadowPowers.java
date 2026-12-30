@@ -1,12 +1,8 @@
 package de.xmassmp.power;
 
-import de.xmassmp.effect.DisplayHandle;
-import de.xmassmp.effect.DisplaySpec;
-import de.xmassmp.effect.DisplayTransform;
 import de.xmassmp.effect.Easing;
 import de.xmassmp.effect.EffectCanvas;
 import de.xmassmp.effect.EffectHandle;
-import de.xmassmp.effect.EffectTimeline;
 import de.xmassmp.effect.ParticleSpec;
 import de.xmassmp.effect.Shapes;
 import de.xmassmp.platform.CombatHost;
@@ -14,51 +10,33 @@ import de.xmassmp.platform.LivingHandle;
 import de.xmassmp.util.Rgb;
 import de.xmassmp.util.Vec3;
 
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
-/** Schatten: Assassine – Position, Täuschung, Entzug. */
+/** Schatten: Flanken, Lebensraub, Hinrichtung. */
 final class ShadowPowers {
-
-    /** Element-Name der Schattendomäne; dort gilt es für den Schattenmantel als dunkel. */
-    static final String DARK_ZONE = "dark";
 
     private static final Rgb VIOLET = Rgb.hex("#8E3BFF");
     private static final Rgb ABYSS = Rgb.hex("#2A0B4F");
     private static final Rgb PALE = Rgb.hex("#D9B8FF");
     private static final Rgb SOUL = Rgb.hex("#4FE0E6");
+    private static final ParticleSpec CLAW = ParticleSpec.transition(PALE, VIOLET, 1.3f);
 
     private ShadowPowers() {
     }
 
     static List<Power> create(PowerRuntime runtime) {
-        return List.of(new ShadowStep(runtime), new SoulChains(runtime), new Nightfall(runtime));
+        return List.of(new ShadowStep(runtime), new SoulChains(runtime), new Nightmare(runtime));
     }
 
     /** Ziel eines Schattenschritts; {@code target} ist {@code null} beim Sprung ins Leere. */
     private record Step(Vec3 position, LivingHandle target) {
     }
 
-    /** Hinter das Ziel im Fadenkreuz, sonst bis vor den angepeilten Block. {@code null} = kein Platz. */
-    private static Step destination(Cast cast, double targetRange, double blockRange) {
-        LivingHandle target = targetRange <= 0 ? null : cast.lookTarget(targetRange);
-        if (target != null) {
-            Vec3 d = target.position().subtract(cast.player.position());
-            Vec3 dir = Math.hypot(d.x(), d.z()) < 0.1 ? cast.heading() : new Vec3(d.x(), 0, d.z()).normalize();
-            for (double angle : new double[]{0, 0.7, -0.7, 1.4, -1.4, Math.PI}) {
-                Vec3 spot = stand(cast, target.position().add(dir.rotateY(angle).scale(1.7)));
-                if (spot != null && cast.host.clearPath(cast.world, spot.add(0, 1.4, 0), target.center())) {
-                    return new Step(spot, target);
-                }
-            }
-        }
-        if (blockRange <= 0) {
-            return null;
-        }
+    /** Bis vor den angepeilten Block. {@code null} = kein Platz. */
+    private static Step ahead(Cast cast, double blockRange) {
         Vec3 eye = cast.player.eyePosition();
         Vec3 look = cast.player.lookDirection();
         CombatHost.BlockHit hit = cast.host.raycast(cast.world, eye, look, blockRange);
@@ -67,6 +45,19 @@ final class ShadowPowers {
             Vec3 spot = stand(cast, eye.add(look.scale(reach - back)));
             if (spot != null) {
                 return new Step(spot, null);
+            }
+        }
+        return null;
+    }
+
+    /** Freier Platz hinter dem Ziel, notfalls daneben; {@code null}, wenn alles verstellt ist. */
+    private static Step behind(Cast cast, LivingHandle target) {
+        Vec3 d = target.position().subtract(cast.player.position());
+        Vec3 dir = Math.hypot(d.x(), d.z()) < 0.1 ? cast.heading() : new Vec3(d.x(), 0, d.z()).normalize();
+        for (double angle : new double[]{0, 0.7, -0.7, 1.4, -1.4, Math.PI}) {
+            Vec3 spot = stand(cast, target.position().add(dir.rotateY(angle).scale(1.7)));
+            if (spot != null && cast.host.clearPath(cast.world, spot.add(0, 1.4, 0), target.center())) {
+                return new Step(spot, target);
             }
         }
         return null;
@@ -98,12 +89,27 @@ final class ShadowPowers {
                 }).build(), to);
     }
 
+    /** Schattenhafte Kopie des Anwenders, die {@code foe} von {@code angle} aus schlägt. */
+    private static void phantom(Cast cast, LivingHandle foe, double angle, int delay, double hearts) {
+        Vec3 offset = new Vec3(Math.cos(angle) * 1.5, 0, Math.sin(angle) * 1.5);
+        cast.play(Power.timeline().during(0, delay + 4, (c, p, f) -> {
+            if (f % 2 == 0) {
+                c.particles(ParticleSpec.transition(VIOLET, ABYSS, 0.9f), Shapes.offset(
+                        Shapes.orient(Shapes.silhouette(), offset.scale(-1).normalize()), offset));
+            }
+        }).at(delay, c -> {
+            if (cast.reachable(foe)) {
+                cast.hurt(foe, hearts);
+                Hunt.slash(cast, foe.center(), offset.scale(-1), 1.5, angle > Math.PI ? 0.8 : -0.8, CLAW);
+                c.soundAt(Power.snd("entity.phantom.bite", 1, 0.8, "entity.player.attack.crit", 0.8, 0.7), foe.center());
+            }
+        }).build(), foe::position);
+    }
+
     // ------------------------------------------------------------------ Primär
 
-    /** Sprung hinter das Ziel; am Start bleibt ein Trugbild, das bei Berührung explodiert. */
+    /** Dreimal hinter den Gegner; der dritte Sprung ist eine Hinrichtung mit Phantomen von allen Seiten. */
     private static final class ShadowStep extends Power {
-        private static final int DECOY_TICKS = 60;
-
         ShadowStep(PowerRuntime runtime) {
             super(runtime, "shadow.shadow_step", 1);
         }
@@ -113,276 +119,239 @@ final class ShadowPowers {
             if (runtime.isRooted(cast.self)) {
                 return ROOTED;
             }
-            return destination(cast, cast.number("targetRange"), cast.number("blockRange")) == null
-                    ? "§7Dort ist kein Platz für einen Schattenschritt." : null;
+            return target(cast) == null ? "§7Dort ist kein Platz für einen Schattenschritt." : null;
+        }
+
+        private static Step target(Cast cast) {
+            LivingHandle prey = cast.prey(cast.number("range"));
+            Step behind = prey == null ? null : behind(cast, prey);
+            return behind != null ? behind : ahead(cast, cast.number("blockRange"));
         }
 
         @Override
         void cast(Cast cast) {
-            Step step = destination(cast, cast.number("targetRange"), cast.number("blockRange"));
+            Step step = target(cast);
             if (step == null) {
                 return;
             }
-            Vec3 dir = cast.heading();
-            decoy(cast, cast.origin, dir);
             jump(cast, step);
-            int ambush = cast.seconds("ambushSeconds");
-            runtime.ambush(cast.player.uuid(), ambush, cast.context.scaledDamage(cast.number("ambushBonusHearts")), target ->
-                    cast.runtime.effects.play(timeline().sound(0, snd("entity.player.attack.crit", 1.2, 0.6,
-                                    "entity.phantom.bite", 1.2, 0.7, "block.sculk_catalyst.bloom", 1, 1.4))
-                            .during(0, 5, Easing.EASE_OUT, (c, p, f) -> {
-                                // Zwei gekreuzte Klingenspuren
-                                for (int s = -1; s <= 1; s += 2) {
-                                    Vec3 a = dir.cross(Vec3.UP).scale(1.2 * s).add(0, 0.9, 0);
-                                    c.particles(ParticleSpec.transition(PALE, VIOLET, 1.3f), Shapes.line(a, a.scale(-1).lerp(a, 1 - p), 14));
-                                }
-                                c.particle(p("sculk_soul", 3, 0.3, 0.03), Vec3.ZERO);
-                            }).build(), cast.world, target.center()));
-            // Kreisende Klingen zeigen, dass der Hinterhalt bereit ist.
-            cast.play(timeline().during(0, ambush, (c, p, f) -> {
-                if (runtime.hasAmbush(cast.player.uuid())) {
-                    c.particles(ParticleSpec.dust(VIOLET, 0.8f), Shapes.offset(Shapes.ring(0.75, 3, f * 0.45), up(1)));
-                }
-            }).build(), cast.player::position);
-        }
-
-        private void decoy(Cast cast, Vec3 at, Vec3 dir) {
-            EffectHandle[] handle = new EffectHandle[1];
-            handle[0] = cast.play(timeline().during(0, DECOY_TICKS, (c, p, f) -> {
-                if (f % 3 == 0) {
-                    c.particles(ParticleSpec.transition(VIOLET, ABYSS, 0.9f), Shapes.orient(Shapes.silhouette(), dir));
-                    c.particle(p("smoke", 2, 0.2, 0.01), up(1));
-                }
-                boolean touched = f > 8 && !cast.foes(at.add(0, 0.9, 0), 1.6).isEmpty();
-                if (touched || f == DECOY_TICKS - 1) {
-                    handle[0].cancel();
-                    pop(cast, at);
-                }
-            }).build(), at);
-        }
-
-        private void pop(Cast cast, Vec3 at) {
-            double radius = cast.radius("decoyRadius");
-            for (LivingHandle target : cast.foes(at.add(0, 0.9, 0), radius)) {
-                cast.hurt(target, cast.number("decoyDamageHearts"));
-                cast.slow(target, 40, 1);
+            LivingHandle foe = step.target();
+            if (foe == null) {
+                return;
             }
-            cast.play(timeline().sound(0, snd("entity.illusioner.mirror_move", 1.4, 0.7, "entity.generic.explode", 0.5, 1.5,
-                    "entity.vex.death", 0.8, 0.6)).during(0, 7, Easing.EASE_OUT, (c, p, f) -> {
+            Hunt.mark(cast, foe, 24, ParticleSpec.dust(VIOLET, 1f));
+            if (!cast.isFinisher()) {
+                cast.hurt(foe, cast.comboDamage());
+                Hunt.slash(cast, foe.center(), foe.center().subtract(cast.self.center()), 1.6, cast.context.step() % 2 == 0 ? 0.8 : -0.8, CLAW);
+                cast.play(timeline().sound(0, snd("entity.player.attack.crit", 1.2, 0.6, "entity.phantom.bite", 1, 0.9))
+                        .at(0, c -> c.particle(p("sculk_soul", 3, 0.2, 0.03), Vec3.ZERO)).build(), foe.center());
+                return;
+            }
+            boolean execute = foe.healthFraction() <= cast.number("executeBelow");
+            double each = cast.comboDamage() / 3;
+            cast.hurt(foe, each);
+            phantom(cast, foe, 1, 4, each);
+            phantom(cast, foe, 4, 8, each + (execute ? cast.number("executeBonusHearts") : 0));
+            cast.play(timeline().sound(0, snd("entity.warden.sonic_charge", 0.8, 1.9))
+                    .sound(8, snd(execute ? "entity.warden.sonic_boom" : "entity.vex.hurt", 0.7, 1.4, "entity.wither.hurt", 0.6, 1.5))
+                    .during(8, 6, Easing.EASE_OUT, (c, p, f) -> {
+                        c.particles(ParticleSpec.transition(PALE, ABYSS, 1.5f), Shapes.sphere(0.3 + 1.8 * p, 30));
                         if (f == 0) {
-                            c.particle(p("squid_ink", 30, 0.3, 0.12), up(1));
-                            c.particle(p("sculk_soul", 6, 0.3, 0.04), up(1));
+                            c.particle(p("squid_ink", 24, 0.3, 0.12), Vec3.ZERO);
+                            c.particle(p("sculk_soul", execute ? 12 : 4, 0.3, 0.05), Vec3.ZERO);
                         }
-                        c.particles(ParticleSpec.transition(PALE, ABYSS, 1.5f), Shapes.offset(Shapes.sphere(0.3 + radius * p, 40), up(0.9)));
-                    }).build(), at);
+                    }).build(), foe::center);
         }
     }
 
     // ------------------------------------------------------------------ Sekundär
 
-    /** Kettet Gegner an einen Seelenanker: Bleiben entzieht Leben, Losreißen schadet einmalig. */
+    /** Seelenketten vom Anwender zu seinen Opfern: sie wandern mit, saugen Leben und reißen auf Druck heran. */
     private static final class SoulChains extends Power {
         SoulChains(PowerRuntime runtime) {
             super(runtime, "shadow.soul_ban", 2);
         }
 
         @Override
-        void cast(Cast cast) {
-            double radius = cast.radius("radius");
-            Vec3 center = cast.origin;
-            Vec3 anchor = center.add(0, 1.6, 0);
-            Map<UUID, LivingHandle> chained = new LinkedHashMap<>();
-            int chainTicks = Math.max(20, cast.scaledSeconds("chainSeconds"));
-            EffectHandle[] chains = new EffectHandle[1];
-
-            EffectTimeline.Builder t = timeline().sound(0, snd("entity.warden.sonic_charge", 0.8, 1.6, "block.sculk_shrieker.shriek", 0.6, 0.7,
-                    "block.chain.place@4", 1.5, 0.5, "entity.vex.charge@4", 1, 0.5));
-            wave(t, 0, 10, cast, center, radius, 4, (c, r) -> {
-                c.particlesAt(ParticleSpec.transition(VIOLET, ABYSS, 1.6f), cast.ground.drape(center, Shapes.ring(r, around(r, 0.35), r)));
-                c.particlesAt(p("soul_fire_flame").speed(0.01), cast.ground.drape(center, Shapes.star(r, 5, 2, 7, r * 0.2)));
-            }, target -> {
-                cast.hurt(target, cast.number("damageHearts"));
-                target.addEffect("minecraft:darkness", cast.scaledSeconds("darknessSeconds"), 0, false);
-                if (target.isAlive()) {
-                    chained.put(target.uuid(), target);
-                }
-            });
-            cast.play(t.build(), center);
-
-            chains[0] = cast.play(timeline().during(0, 10 + chainTicks, (c, p, f) -> {
-                if (f == 0) {
-                    c.displayAt(DisplaySpec.item("minecraft:soul_lantern").scale(1.1).fullBright().glow(VIOLET), anchor);
-                }
-                if (f > 10 && chained.isEmpty()) {
-                    chains[0].cancel();
-                    return;
-                }
-                c.particlesAt(ParticleSpec.dust(SOUL, 0.8f), Shapes.offset(Shapes.orbit(0.7, 6, f * 0.25, 0.6, f * 0.1), anchor));
-                if (f % 4 == 0) {
-                    // Diese Grenze muss man überschreiten, um sich loszureißen.
-                    c.particlesAt(ParticleSpec.dust(VIOLET, 1f), cast.ground.drape(center, Shapes.ring(radius + 1, around(radius, 0.8), f * 0.03)));
-                }
-                for (LivingHandle target : List.copyOf(chained.values())) {
-                    pull(cast, c, anchor, center, radius, target, chained, f);
-                }
-                if (f == 9 + chainTicks) {
-                    c.sound(snd("block.chain.break", 1.4, 0.8));
-                }
-            }).build(), center);
+        String problem(Cast cast) {
+            return cast.prey(cast.number("range")) == null ? "§7Kein Gegner in Reichweite." : null;
         }
 
-        private void pull(Cast cast, EffectCanvas c, Vec3 anchor, Vec3 center, double radius, LivingHandle target,
-                          Map<UUID, LivingHandle> chained, int f) {
-            if (!target.isAlive() || !target.world().equals(cast.world)) {
-                chained.remove(target.uuid());
-                return;
+        @Override
+        void cast(Cast cast) {
+            LivingHandle first = cast.prey(cast.number("range"));
+            Map<UUID, LivingHandle> chained = new LinkedHashMap<>();
+            if (first != null) {
+                chained.put(first.uuid(), first);
             }
-            Vec3 end = target.center();
-            double length = end.subtract(anchor).length();
-            if (horizontal(target, center) > radius + 1) {
-                chained.remove(target.uuid());
-                cast.hurt(target, cast.number("snapDamageHearts"));
-                c.soundAt(snd("block.chain.break", 2, 0.6, "entity.vex.hurt", 1.2, 0.6), end);
-                c.particlesAt(p("sculk_soul", 1, 0.1, 0.05), Shapes.line(anchor, end, 14));
-                c.particleAt(p("crit", 20, 0.3, 0.4), end);
-                return;
-            }
-            if (f % 2 == 0) {
-                int links = Math.max(6, (int) (length * 3));
-                for (int i = 0; i <= links; i++) {
-                    double t = (double) i / links;
-                    // Durchhängende Kette mit wechselnden Gliedern; ein heller Puls läuft zum Anker.
-                    Vec3 at = anchor.lerp(end, t).add(0, -Math.sin(Math.PI * t) * Math.max(0.1, 1.2 - length * 0.1), 0);
-                    boolean pulse = Math.abs(1 - t - (f % 20) / 20.0) < 0.06;
-                    c.particleAt(pulse ? ParticleSpec.dust(SOUL, 1.4f) : ParticleSpec.dust(i % 2 == 0 ? VIOLET : ABYSS, 0.8f), at);
+            int most = (int) cast.number("maxTargets");
+            for (LivingHandle foe : cast.foes(cast.self.center(), cast.number("range") * 0.6)) {
+                if (chained.size() < most) {
+                    chained.putIfAbsent(foe.uuid(), foe);
                 }
             }
-            if (f >= 20 && f % 20 == 10) {
-                double hearts = cast.number("drainHeartsPerSecond");
-                if (cast.hurt(target, hearts)) {
-                    cast.self.heal(cast.context.scaledDamage(hearts * 2) * cast.number("drainHealFactor"));
-                    c.particleAt(p("damage_indicator", 2, 0.2, 0.05), end);
-                    for (int i = 0; i < 4; i++) {
-                        c.particleAt(ParticleSpec.trail(SOUL, cast.self.center(), 14).spread(0.2), end);
-                    }
+            chained.values().forEach(foe -> {
+                cast.hurt(foe, cast.number("damageHearts"));
+                foe.addEffect("minecraft:darkness", 40, 0, false);
+            });
+            int duration = Math.max(20, cast.scaledSeconds("durationSeconds"));
+            double leash = cast.number("leashLength");
+            runtime.arm(cast, new PowerRuntime.Weapon(cast.number("bonusHearts"), (foe, count) -> {
+                cast.self.heal(cast.number("bonusHearts"));
+                Hunt.slash(cast, foe.center(), cast.player.lookDirection(), 1.4, count % 2 == 0 ? 0.8 : -0.8, CLAW);
+            }));
+
+            EffectHandle[] chains = new EffectHandle[1];
+            chains[0] = cast.play(timeline().sound(0, snd("entity.warden.sonic_charge", 0.8, 1.6, "block.sculk_shrieker.shriek", 0.6, 0.7,
+                    "block.chain.place@3", 1.5, 0.5)).during(0, duration, (c, p, f) -> {
+                        chained.values().removeIf(foe -> !cast.reachable(foe)
+                                || foe.center().subtract(cast.self.center()).length() > leash * 2.2);
+                        if (chained.isEmpty()) {
+                            chains[0].cancel();
+                            c.sound(snd("block.chain.break", 1.4, 0.8));
+                            return;
+                        }
+                        Vec3 hand = cast.player.position().add(0, 1, 0);
+                        for (LivingHandle foe : chained.values()) {
+                            Vec3 to = hand.subtract(foe.center());
+                            if (to.length() > leash) {
+                                foe.push(to.normalize().scale(Math.min(0.22, 0.06 + (to.length() - leash) * 0.04)));
+                            }
+                            if (f % 2 == 0) {
+                                chain(c, hand, foe.center(), f);
+                            }
+                            if (f % 20 == 10) {
+                                double drain = cast.number("drainHeartsPerSecond");
+                                if (cast.hurt(foe, drain)) {
+                                    cast.self.heal(cast.context.scaledDamage(drain * 2) * cast.number("drainHealFactor"));
+                                }
+                                c.particleAt(ParticleSpec.trail(SOUL, hand, 12).count(5).spread(0.3), foe.center());
+                                c.soundAt(snd("particle.soul_escape", 1.6, 0.8), foe.center());
+                            }
+                        }
+                        if (f % 3 == 0) {
+                            Hunt.blade(cast, c, ParticleSpec.dust(VIOLET, 0.8f), p("soul_fire_flame"), f);
+                        }
+                    }).build(), cast.player::position);
+
+            cast.recast(duration, 1, () -> {
+                if (chained.isEmpty()) {
+                    return true;
                 }
+                chains[0].cancel();
+                runtime.disarm(cast);
+                List.copyOf(chained.values()).forEach(foe -> yank(cast, foe));
+                return true;
+            });
+        }
+
+        private static void chain(EffectCanvas c, Vec3 hand, Vec3 end, int f) {
+            double length = end.subtract(hand).length();
+            int links = Math.max(5, (int) (length * 2.5));
+            for (int i = 1; i <= links; i++) {
+                double t = (double) i / links;
+                // Ein heller Puls läuft vom Opfer zum Anwender.
+                boolean pulse = Math.abs(1 - t - f % 20 / 20.0) < 0.07;
+                Vec3 at = hand.lerp(end, t).add(0, -Math.sin(Math.PI * t) * Math.max(0.1, 0.9 - length * 0.08), 0);
+                c.particleAt(pulse ? ParticleSpec.dust(SOUL, 1.4f) : ParticleSpec.dust(i % 2 == 0 ? VIOLET : ABYSS, 0.8f), at);
             }
+        }
+
+        private void yank(Cast cast, LivingHandle foe) {
+            Vec3 to = cast.self.center().subtract(foe.center());
+            if (to.length() > 1.5) {
+                foe.setVelocity(to.normalize().scale(Math.min(1.5, 0.35 + to.length() * 0.14)).add(0, 0.25, 0));
+            }
+            cast.hurt(foe, cast.number("yankDamageHearts"));
+            cast.slow(foe, 30, 2);
+            cast.play(timeline().sound(0, snd("block.chain.break", 2, 0.6, "entity.vex.hurt", 1.2, 0.6, "entity.fishing_bobber.retrieve", 1.4, 0.5))
+                    .during(0, 6, (c, p, f) -> {
+                        c.particle(p("sculk_soul", 2, 0.2, 0.03), Vec3.ZERO);
+                        c.particles(CLAW, Shapes.ring(1.2 * (1 - p) + 0.3, 12, f * 0.6));
+                    }).build(), foe::center);
         }
     }
 
     // ------------------------------------------------------------------ Ultimate
 
-    /** Schattendomäne: unsichtbar, drei freie Schattenschritte, Seelenmale, die am Ende explodieren. */
-    private static final class Nightfall extends Power {
-        private static final int CHARGE = 30;
-
-        Nightfall(PowerRuntime runtime) {
-            super(runtime, "shadow.nightfall", 3);
+    /** Albtraum: Schattenbestie, deren Treffer ein Phantom wiederholt; sie saugt Leben und richtet Schwache hin. */
+    private static final class Nightmare extends FormPower {
+        Nightmare(PowerRuntime runtime) {
+            super(runtime, "shadow.nightfall");
         }
 
         @Override
-        void cast(Cast cast) {
-            double radius = cast.radius("radius");
-            int duration = Math.max(40, cast.scaledSeconds("durationSeconds"));
-            Vec3 center = cast.origin;
-            Map<UUID, Integer> marks = new LinkedHashMap<>();
-            Map<UUID, LivingHandle> marked = new LinkedHashMap<>();
-            DisplayHandle[] moon = new DisplayHandle[1];
-            cast.interruptibleFor(CHARGE);
-
-            EffectTimeline.Builder t = timeline()
-                    .sound(0, snd("entity.warden.nearby_closest", 2, 0.6, "block.beacon.deactivate", 2, 0.5, "ambient.cave@8", 1.5, 0.6,
-                            "entity.warden.heartbeat@14", 2, 0.8, "entity.warden.heartbeat@22", 2, 1))
-                    .sound(CHARGE, snd("entity.wither.shoot", 1, 0.5, "entity.enderman.stare", 0.8, 0.6, "block.end_portal.spawn", 0.5, 1.4));
-            t.during(0, CHARGE + duration, (c, p, f) -> {
-                double grow = Easing.EASE_OUT.apply(Math.min(1, (f + 1.0) / CHARGE));
-                if (f == 0) {
-                    moon[0] = c.display(DisplaySpec.block("minecraft:crying_obsidian").scale(0.1).fullBright().glow(VIOLET), up(radius * 0.8));
-                }
-                if (f % 4 == 2) {
-                    moon[0].transform(DisplayTransform.scaled(1.8 * grow).withRotation(f * 4, f * 3, 20), 4);
-                }
-                if (f % 3 == 0) {
-                    List<Vec3> dome = Shapes.dome(radius * grow, 110, f * 0.03);
-                    c.particles(ParticleSpec.transition(VIOLET, ABYSS, 2.2f).visibleFromAfar(), dome);
-                    Sigils.draw(c, cast.ground, cast.crystal, center, radius, f * 0.012, grow);
-                }
-                // Tränen aus dem schwarzen Mond
-                c.particle(p("falling_obsidian_tear", 2, 0.7, 0), up(radius * 0.8 - 0.8));
-                c.particle(p("witch", 3, radius * 0.4, 0), up(2));
-                if (f < CHARGE) {
-                    for (Vec3 v : Shapes.ring(radius * 1.2, 5, f * 0.5)) {
-                        c.particleAt(ParticleSpec.trail(VIOLET, center.add(0, radius * 0.8, 0), 18), cast.ground.snap(center.add(v)));
-                    }
-                } else if (f % 25 == 0) {
-                    c.sound(snd("entity.warden.heartbeat", 2, 0.7));
-                }
-            });
-            t.at(CHARGE, c -> {
-                cast.self.addEffect("minecraft:invisibility", duration, 0, false);
-                cast.onEnd(() -> cast.self.removeEffect("minecraft:invisibility"));
-                runtime.addZone(DARK_ZONE, cast.world, center, radius, duration);
-                c.particleAt(p("squid_ink", 40, 0.4, 0.1), cast.player.position().add(0, 1, 0));
-                cast.recast(duration, (int) cast.number("freeSteps"), () -> freeStep(cast, center, radius, marks, marked));
-                runtime.hud.flash(cast.player, "§5Ultimate-Taste: freier Schattenschritt zum Ziel im Blick");
-            });
-            t.during(CHARGE, duration, (c, p, f) -> {
-                if (f % 20 == 0) {
-                    for (LivingHandle target : cast.foesInCircle(center, radius, radius)) {
-                        target.addEffect("minecraft:darkness", 50, 0, false);
-                    }
-                }
-                marked.values().forEach(target -> {
-                    int count = marks.get(target.uuid());
-                    for (int i = 0; i < count; i++) {
-                        double a = f * 0.16 + i * 2 * Math.PI / count;
-                        Vec3 at = target.position().add(Math.cos(a) * 0.6, target.height() + 0.5, Math.sin(a) * 0.6);
-                        c.particleAt(p("soul_fire_flame"), at);
-                        c.particleAt(ParticleSpec.dust(PALE, 0.9f), at);
-                    }
-                });
-            });
-            t.at(CHARGE + duration, c -> collapse(cast, c, center, radius, marks, marked, moon[0]));
-            cast.play(t.build(), center);
-        }
-
-        private boolean freeStep(Cast cast, Vec3 center, double radius, Map<UUID, Integer> marks, Map<UUID, LivingHandle> marked) {
-            Step step = runtime.isRooted(cast.self) ? null : destination(cast, radius * 2, 0);
-            if (step == null || horizontal(step.target(), center) > radius + 1) {
-                runtime.hud.flash(cast.player, "§7Kein Gegner der Domäne im Blick.");
-                return false;
+        void gather(Cast cast, EffectCanvas c, double p, int f) {
+            if (f == 0) {
+                c.sound(snd("entity.warden.heartbeat", 2, 0.6, "entity.warden.heartbeat@10", 2, 0.8, "ambient.cave", 1, 0.6));
             }
-            jump(cast, step);
-            LivingHandle target = step.target();
-            marked.put(target.uuid(), target);
-            int count = Math.min((int) cast.number("maxMarks"), marks.getOrDefault(target.uuid(), 0) + 1);
-            marks.put(target.uuid(), count);
-            cast.play(timeline().sound(0, snd("block.sculk_catalyst.bloom", 1.4, 0.8 + count * 0.2, "entity.vex.charge", 0.8, 1.2))
-                    .during(0, 10, Easing.EASE_OUT, (c, p, f) -> c.particles(ParticleSpec.transition(PALE, VIOLET, 1.2f),
-                            Shapes.offset(Shapes.star(1.6 * (1 - p) + 0.2, 5, 2, 5, f * 0.2), up(0.2)))).build(), target::position);
-            return true;
+            c.particles(ParticleSpec.transition(VIOLET, ABYSS, 1.6f), Shapes.offset(Shapes.spiral(2 - 1.5 * p, 2.2, 3, 26, -f * 0.5), up(0)));
+            c.particle(p("squid_ink", 3, 0.4, 0.02), up(0.8));
         }
 
-        private void collapse(Cast cast, EffectCanvas canvas, Vec3 center, double radius, Map<UUID, Integer> marks,
-                              Map<UUID, LivingHandle> marked, DisplayHandle moon) {
-            moon.remove();
-            cast.play(timeline().sound(0, snd("entity.warden.sonic_boom", 1.6, 0.7, "block.end_portal.spawn", 0.6, 0.7,
-                    "entity.generic.explode@8", 1.2, 0.6)).during(0, 9, Easing.EASE_IN, (c, p, f) ->
-                            c.particles(ParticleSpec.transition(ABYSS, VIOLET, 2.4f).visibleFromAfar(), Shapes.dome(radius * (1 - p) + 0.3, 90, f * 0.2)))
-                    .at(9, c -> {
-                        c.particle(ParticleSpec.flash(VIOLET).visibleFromAfar(), up(1));
-                        c.particle(p("reverse_portal", 120, 0.5, 0.5), up(1.2));
-                    }).build(), center);
-            Set<UUID> done = new HashSet<>();
-            marked.values().forEach(target -> {
-                if (target.isAlive() && target.world().equals(cast.world) && done.add(target.uuid())) {
-                    // Alle Male zünden als ein Treffer, sonst würde die Unverwundbarkeit sie schlucken.
-                    cast.hurt(target, cast.number("markDamageHearts") * marks.get(target.uuid()));
-                    canvas.soundAt(snd("entity.wither.break_block", 0.8, 1.3, "entity.vex.death", 1.4, 0.5), target.position());
-                    canvas.particleAt(p("sculk_soul", 14, 0.4, 0.06), target.center());
-                    canvas.particlesAt(ParticleSpec.transition(PALE, VIOLET, 1.8f), Shapes.offset(Shapes.sphere(1.3, 50), target.center()));
+        @Override
+        void transform(Body body) {
+            Cast cast = body.cast;
+            cast.play(timeline().sound(0, snd("entity.warden.roar", 1.2, 1.4, "entity.wither.spawn", 0.4, 1.7)).during(0, 9, Easing.EASE_OUT, (c, p, f) -> {
+                if (f == 0) {
+                    c.particle(p("squid_ink", 60, 0.5, 0.2), up(1));
                 }
-            });
+                c.particles(ParticleSpec.transition(PALE, ABYSS, 2f).visibleFromAfar(), Shapes.offset(Shapes.sphere(0.4 + 4 * p, 50), up(1)));
+            }).build(), cast.player.position());
+            for (LivingHandle foe : cast.foes(cast.self.center(), cast.radius("finaleRadius"))) {
+                foe.addEffect("minecraft:darkness", 80, 0, false);
+            }
+        }
+
+        @Override
+        List<Boost> boosts() {
+            return List.of(new Boost("minecraft:movement_speed", 0.3, true), new Boost("minecraft:attack_damage", 0.25, true),
+                    new Boost("minecraft:sneaking_speed", 0.7, false), new Boost("minecraft:step_height", 0.6, false));
+        }
+
+        @Override
+        void live(Body body, EffectCanvas c, int f) {
+            Cast cast = body.cast;
+            Vec3 heading = cast.heading();
+            if (f % 2 == 0) {
+                c.particle(p("smoke", 4, 0.3, 0.01), up(0.9));
+                c.particle(p("squid_ink", 1, 0.25, 0.01), up(0.4));
+            }
+            if (f % 4 == 0) {
+                // Rauchschwingen und glühende Augen
+                c.particles(ParticleSpec.transition(VIOLET, ABYSS, 1.2f), Shapes.orient(Shapes.offset(
+                        Shapes.wings(1.5, -0.4 + 0.3 * Math.sin(f * 0.2), 6), up(1.3)), heading));
+                for (int s = -1; s <= 1; s += 2) {
+                    c.particleAt(ParticleSpec.dust(SOUL, 0.6f), beside(cast, 0.13 * s, 0.35, 1.7));
+                }
+                Hunt.blade(cast, c, CLAW, p("soul_fire_flame"), f);
+            }
+            if (f % 30 == 0) {
+                c.sound(snd("entity.warden.heartbeat", 1.6, 1));
+            }
+        }
+
+        @Override
+        void strike(Body body, LivingHandle target, int count) {
+            Cast cast = body.cast;
+            cast.self.heal(cast.number("healHeartsPerHit") * 2);
+            phantom(cast, target, count * 2.1 % (2 * Math.PI), 6, cast.number("phantomDamageHearts"));
+            if (target.healthFraction() <= cast.number("executeBelow")) {
+                cast.hurt(target, cast.number("executeBonusHearts"));
+                cast.play(timeline().sound(0, snd("entity.warden.sonic_boom", 0.5, 1.6))
+                        .at(0, c -> c.particle(p("sculk_soul", 10, 0.3, 0.06), Vec3.ZERO)).build(), target.center());
+            }
+        }
+
+        @Override
+        void finale(Body body) {
+            Cast cast = body.cast;
+            cast.play(timeline().sound(0, snd("entity.warden.sonic_charge", 1.4, 1.2, "entity.vex.charge", 1.4, 0.6)).build(), cast.player::position);
+            for (LivingHandle foe : cast.foes(cast.self.center(), cast.radius("finaleRadius"))) {
+                for (int i = 0; i < 3; i++) {
+                    phantom(cast, foe, 0.5 + i * 2.1, 5 + i * 4, cast.number("finaleDamageHearts") / 3);
+                }
+            }
         }
     }
 }

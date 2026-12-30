@@ -74,6 +74,16 @@ final class Cast {
         return number(key) * (base + (1 - base) * context.strength());
     }
 
+    /** Letzte Ladung der Primär-Kombo. */
+    boolean isFinisher() {
+        return context.step() >= context.steps();
+    }
+
+    /** Schaden dieser Ladung: {@code hitDamageHearts}, beim Abschluss {@code finisherDamageHearts}. */
+    double comboDamage() {
+        return number(isFinisher() ? "finisherDamageHearts" : "hitDamageHearts");
+    }
+
     // ------------------------------------------------------------------ Ablauf
 
     EffectHandle play(EffectTimeline timeline, Vec3 at) {
@@ -152,7 +162,11 @@ final class Cast {
 
     /** @param hearts Basis-Schaden in Herzen; Energie und Config-Multiplikator kommen hier dazu */
     boolean hurt(LivingHandle target, double hearts) {
-        return hearts > 0 && target.damage(player, context.scaledDamage(hearts * 2));
+        boolean hit = hearts > 0 && target.damage(player, context.scaledDamage(hearts * 2));
+        if (hit) {
+            runtime.remember(player.uuid(), target);
+        }
+        return hit;
     }
 
     int control(LivingHandle target, int ticks) {
@@ -172,6 +186,41 @@ final class Cast {
         Vec3 flat = new Vec3(d.x(), 0, d.z());
         Vec3 dir = flat.length() < 0.05 ? Vec3.ZERO : flat.normalize();
         target.push(new Vec3(dir.x() * strength, up, dir.z() * strength));
+    }
+
+    /**
+     * Der Gegner, um den es gerade geht: im Fadenkreuz, sonst der zuletzt getroffene, sonst der nächste
+     * vor dem Anwender. So findet eine Kraft auch mitten in der Bewegung ihr Ziel.
+     */
+    LivingHandle prey(double range) {
+        LivingHandle aimed = lookTarget(range);
+        if (aimed != null) {
+            return aimed;
+        }
+        Vec3 eye = player.eyePosition();
+        LivingHandle last = runtime.lastPrey(player.uuid());
+        LivingHandle best = null;
+        double bestScore = Double.MAX_VALUE;
+        for (LivingHandle foe : foes(self.center(), range)) {
+            Vec3 to = foe.center().subtract(eye);
+            boolean known = last != null && last.uuid().equals(foe.uuid());
+            double facing = to.normalize().dot(player.lookDirection());
+            // Unsichtbare verrät die Zielhilfe nicht.
+            if (facing < (known ? 0 : 0.5) || foe.isInvisible() || !host.clearPath(world, eye, foe.center())) {
+                continue;
+            }
+            double score = to.length() * (1.6 - facing) - (known ? range : 0);
+            if (score < bestScore) {
+                bestScore = score;
+                best = foe;
+            }
+        }
+        return best;
+    }
+
+    /** Lebt das Ziel noch und ist es in derselben Welt? */
+    boolean reachable(LivingHandle target) {
+        return target != null && target.isAlive() && target.world().equals(world);
     }
 
     /** Der nächste Gegner ungefähr im Fadenkreuz mit Sichtlinie. */

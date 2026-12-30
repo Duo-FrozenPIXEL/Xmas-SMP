@@ -152,6 +152,12 @@ public final class XmasCore {
         abilityService.setRejectionHandler(hud::flash);
         controls.setRecastHandler(powers::tryRecast);
         hud.setRecastIndicator(powers::canRecast);
+        hud.setChargeCounter(abilityService::chargesLeft);
+        hud.addSuffix(powers::formStatus);
+        powers.setRefillHandler((data, crystal) -> abilities.active(crystal, 1).ifPresent(primary -> {
+            abilityService.refill(data.uuid(), primary.id());
+            data.setCooldownUntil(primary.id(), clock.millis());
+        }));
         admin.setItemFactory(this::adminItem);
         admin.setEnergyLedger(ledger);
         adminGui.setTotemControls(totem::status, actor -> {
@@ -321,12 +327,12 @@ public final class XmasCore {
 
     /** Leertaste in der Luft, siehe {@code CombatHost.setAirJump}. */
     public boolean onAirJump(PlayerHandle player) {
-        return react("Doppelsprung", () -> passivePowers.onAirJump(player));
+        return react("Doppelsprung", () -> powers.onAirJump(player) || passivePowers.onAirJump(player));
     }
 
-    /** Hat dieser Spieler die Doppelsprung-Passive? */
+    /** Kann dieser Spieler in der Luft springen (Passive oder Verwandlung)? */
     public boolean canAirJump(UUID uuid) {
-        return config.get().general.enabled && passives.isActive(uuid, "wind.double_jump");
+        return config.get().general.enabled && (powers.canAirJump(uuid) || passives.isActive(uuid, "wind.double_jump"));
     }
 
     /** Zeilen für {@code /kristall}. */

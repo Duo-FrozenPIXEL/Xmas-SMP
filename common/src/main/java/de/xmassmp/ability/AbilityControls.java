@@ -124,7 +124,7 @@ public final class AbilityControls implements PlayerListener {
         }
         AbilityService.Result result = service.tryActivate(player, data, crystal.get(), ability.get());
         String feedback = switch (result) {
-            case ACTIVATED, REJECTED -> null; // Bei REJECTED hat die Kraft selbst eine Meldung geschickt.
+            case ACTIVATED, REJECTED, TOO_FAST -> null; // Bei REJECTED hat die Kraft selbst eine Meldung geschickt.
             case DISABLED -> "§7Fähigkeiten sind gerade abgeschaltet.";
             case LOCKED -> "§7" + slotName(slot) + " schaltest du mit Tier " + AbilityService.requiredTier(ability.get())
                     + " frei.";

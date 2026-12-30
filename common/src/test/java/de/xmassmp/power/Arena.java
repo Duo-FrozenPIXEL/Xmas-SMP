@@ -35,6 +35,9 @@ final class Arena implements CombatHost {
         Vec3 velocity = Vec3.ZERO;
         double damage;
         double healed;
+        double health = 1;
+        /** Läuft jeden Tick um diesen Weg davon. */
+        Vec3 flee = Vec3.ZERO;
         int burning;
         final Map<String, Integer> effects = new HashMap<>();
         final Map<String, Double> modifiers = new TreeMap<>();
@@ -50,7 +53,7 @@ final class Arena implements CombatHost {
             if (burning > 0 && burning-- % 20 == 0) {
                 damage += 1;
             }
-            Vec3 next = position().add(velocity);
+            Vec3 next = position().add(velocity).add(flee);
             boolean floor = next.y() <= FLOOR;
             move(new Vec3(next.x(), Math.max(FLOOR, next.y()), next.z()));
             velocity = new Vec3(velocity.x() * 0.8, floor ? 0 : (velocity.y() - 0.08) * 0.98, velocity.z() * 0.8);
@@ -75,6 +78,7 @@ final class Arena implements CombatHost {
         @Override public boolean isSneaking() { return false; }
         @Override public boolean isInvisible() { return effects.containsKey("minecraft:invisibility"); }
         @Override public boolean damage(PlayerHandle attacker, double points) { damage += points; return true; }
+        @Override public double healthFraction() { return health; }
         @Override public void heal(double points) { healed += points; }
         @Override public void push(Vec3 v) { velocity = velocity.add(v); }
         @Override public void setVelocity(Vec3 v) { velocity = v; }

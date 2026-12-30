@@ -29,7 +29,7 @@ public final class ItemCatalog {
     public static final String DATA_OWNER = "owner";
 
     /** Erhöhen, wenn sich die Lore gebundener Kristalle ändert: Vorhandene Items werden dann erneuert. */
-    private static final String LORE_VERSION = "2";
+    private static final String LORE_VERSION = "3";
 
     private ItemCatalog() {
     }

@@ -179,8 +179,7 @@ public final class Passives {
 
     private void cloak(PlayerHandle player, LivingHandle self) {
         String id = "shadow.cloak";
-        boolean dark = runtime.host.light(player.world(), player.position()) <= number(id, "maxLightLevel")
-                || runtime.inZone(ShadowPowers.DARK_ZONE, player.world(), player.position());
+        boolean dark = runtime.host.light(player.world(), player.position()) <= number(id, "maxLightLevel");
         if (!player.isSneaking() || !dark || runtime.ticksSinceCombat(player.uuid()) < number(id, "lockoutSeconds") * 20) {
             sneakingSince.remove(player.uuid());
             return;

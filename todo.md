@@ -5,7 +5,7 @@ Entscheidungen des Owners (Stand 2026-10-20) sind unter **0. Festgelegte Entsche
 Die Spielregeln aus der Recherche-Runde (Energie, Items, Rezepte, Totem, Steuerung) und die Bau-Reihenfolge stehen in **`docs/implementierungsplan.md`**; alle Vorschläge dort hat der Owner am 2026-10-30 übernommen.
 Der ausführliche Kräfte-Entwurf mit allen Zahlen steht in **`docs/kraefte-entwurf.md`** (umgesetzt in 1.0.0; aktuelle Werte in `config.default.jsonc`).
 
-**Stand 1.0.0 – als Nächstes:**
+**Stand 1.1.0 – als Nächstes:**
 1. Aussehen aller Kräfte und der Totem-Show im Client ansehen und feinjustieren (Abschnitt 5)
 2. Testrunde mit echten Spielern auf einem Fabric-Server (Abschnitt 10, „Spieler-Test der neuen Systeme“)
 3. Christmas-Twist-Datei vom Owner (Abschnitt 8)

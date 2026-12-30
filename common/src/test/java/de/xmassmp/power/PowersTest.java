@@ -12,7 +12,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.file.Path;
 import java.time.Duration;
@@ -87,41 +87,153 @@ class PowersTest {
         }
     }
 
+    /** Führt {@code ticks} Ticks aus, schlägt alle 12 Ticks zu und liefert den größten Schaden in einer Sekunde. */
+    private double fight(Arena.Dummy target, int ticks, boolean melee) {
+        double[] history = new double[ticks + 1];
+        double worst = 0;
+        history[0] = target.damage;
+        for (int i = 1; i <= ticks; i++) {
+            if (melee && i % 12 == 0) {
+                core.onMeleeHit(steve, target);
+            }
+            ticks(1);
+            history[i] = target.damage;
+            worst = Math.max(worst, history[i] - history[Math.max(0, i - 20)]);
+        }
+        return worst;
+    }
+
     @ParameterizedTest
-    @CsvSource({"fire,true", "earth,true", "wind,true", "shadow,true", "nature,true",
-            "fire,false", "earth,false", "wind,false", "shadow,false", "nature,false"})
-    void everyPowerHitsStaysBalancedAndCleansUp(String crystal, boolean recast) {
+    @ValueSource(strings = {"fire", "earth", "wind", "shadow", "nature"})
+    void primaryComboChasesAFleeingEnemyThreeTimes(String crystal) {
         crystal(crystal);
-        for (int slot = 1; slot <= 3; slot++) {
-            ActiveAbility ability = core.abilities().active(crystal, slot).orElseThrow();
+        ActiveAbility primary = core.abilities().active(crystal, 1).orElseThrow();
+        Arena.Dummy target = arena.add(0, 6);
+        target.flee = new Vec3(0.12, 0, 0.25); // schräg wegsprinten
+        ticks(1);
+        double before = 0;
+        for (int use = 1; use <= 3; use++) {
+            Vec3 to = target.center().subtract(steve.eyePosition());
+            steve.look = to.normalize();
+            key(1);
+            assertEquals(use == 3, data.isOnCooldown(primary.id(), clock.millis()), "Cooldown erst nach Ladung 3, war " + use);
+            fight(target, 30, false);
+            assertTrue(target.damage > before, crystal + ": Ladung " + use + " trifft den Fliehenden nicht");
+            before = target.damage;
+        }
+        ticks(100);
+        assertTrue(target.damage >= 9 && target.damage <= 16, crystal + ": Kombo macht " + target.damage);
+        assertClean(target, arena.living(steve));
+    }
+
+    @Test
+    void chargesShowInHudNeedAPauseAndComeBack() {
+        crystal("wind");
+        arena.add(0, 6);
+        ticks(10);
+        assertTrue(steve.lastActionBar().contains("●●●"), steve.lastActionBar());
+        key(1);
+        key(1); // zu schnell: zählt nicht
+        ticks(12);
+        assertTrue(steve.lastActionBar().contains("●●§8○"), steve.lastActionBar());
+        key(1);
+        ticks(12);
+        assertTrue(steve.lastActionBar().contains("●§8○○"), steve.lastActionBar());
+        ticks(13 * 20);
+        assertTrue(steve.lastActionBar().contains("●●●"), "nach einer Cooldown-Länge Pause wieder voll: " + steve.lastActionBar());
+        assertFalse(data.isOnCooldown("wind.gust", clock.millis()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"fire", "earth", "wind", "shadow", "nature"})
+    void secondaryEmpowersTheWeaponAndFinishesWithARecast(String crystal) {
+        crystal(crystal);
+        ActiveAbility ability = core.abilities().active(crystal, 2).orElseThrow();
+        Arena.Dummy target = arena.add(0, 3);
+        ticks(1);
+        key(2);
+        double burst = fight(target, 72, true);
+        assertTrue(target.damage >= 4.5, ability.id() + " verstärkt Treffer kaum: " + target.damage);
+        double before = target.damage;
+        assertTrue(core.powers().canRecast(steve.uuid(), ability.id()), ability.id() + ": Nachsetzen offen");
+        key(2);
+        burst = Math.max(burst, fight(target, 40, false));
+        assertTrue(target.damage > before, ability.id() + ": Nachsetzen macht keinen Schaden");
+        assertTrue(burst <= 11, ability.id() + ": " + burst + " Schaden in einer Sekunde");
+        ticks(260);
+        assertFalse(core.powers().isArmed(steve.uuid()));
+        assertClean(target, arena.living(steve));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"fire", "earth", "wind", "shadow", "nature"})
+    void ultimateTransformsBoostsAndCleansUp(String crystal) {
+        crystal(crystal);
+        ActiveAbility ability = core.abilities().active(crystal, 3).orElseThrow();
+        Arena.Dummy self = arena.living(steve);
+        Arena.Dummy target = arena.add(0, 3);
+        ticks(1);
+        key(1);
+        ticks(20);
+        platform.effects.clear();
+        key(3);
+        ticks(30);
+        assertTrue(core.powers().formOf(steve.uuid()) != null, ability.id() + " verwandelt nicht");
+        assertTrue(self.modifiers.containsKey("minecraft:attack_damage/" + crystal + "_form"), self.modifiers.toString());
+        assertTrue(steve.lastActionBar().contains("●●●"), "Verwandlung füllt F auf: " + steve.lastActionBar());
+        target.damage = 0;
+        double burst = fight(target, 250, true);
+        assertTrue(target.damage >= 20 && target.damage <= 60, ability.id() + " macht " + target.damage + " in 12 s Dauerkampf");
+        assertTrue(burst <= 11, ability.id() + ": " + burst + " Schaden in einer Sekunde");
+        assertTrue(platform.effects.stream().filter(e -> e.startsWith("p:")).count() > 1500, "zu wenig Partikel");
+        ticks(120);
+        assertClean(target, self);
+        assertTrue(self.modifiers.keySet().stream().noneMatch(k -> k.contains("form") || k.contains("growth")), self.modifiers.toString());
+    }
+
+    @Test
+    void killExtendsTheTransformation() {
+        crystal("shadow");
+        FakePlayer alex = platform.join("Alex");
+        core.onPlayerJoin(alex);
+        key(3);
+        ticks(60);
+        int left = core.powers().formOf(steve.uuid()).ticksLeft();
+        core.onPlayerDeath(alex, steve);
+        assertEquals(left + 80, core.powers().formOf(steve.uuid()).ticksLeft());
+    }
+
+    @Test
+    void changingTheCrystalEndsTheTransformation() {
+        crystal("earth");
+        key(3);
+        ticks(40);
+        crystal("fire");
+        assertEquals(null, core.powers().formOf(steve.uuid()));
+        assertTrue(arena.living(steve).modifiers.isEmpty(), arena.living(steve).modifiers.toString());
+        ticks(2);
+        assertClean();
+    }
+
+    @Test
+    void shadowFinisherExecutesTheWounded() {
+        crystal("shadow");
+        double[] damage = new double[2];
+        for (int run = 0; run < 2; run++) {
             arena.bodies.clear();
             steve.position = new Vec3(0, 64, 0);
-            aimAt(5);
-            Arena.Dummy target = arena.add(0, 5);
-            ticks(1);
-            platform.effects.clear();
-            key(slot);
-            assertTrue(data.isOnCooldown(ability.id(), clock.millis()), ability.id() + " startet: " + steve.actionBar);
-            for (int i = 0; i < 40; i++) {
-                ticks(10);
-                if (recast) {
-                    key(slot);
-                }
+            steve.look = new Vec3(0, 0, 1);
+            Arena.Dummy target = arena.add(0, 6);
+            target.health = run == 0 ? 1 : 0.3;
+            for (int i = 0; i < 3; i++) {
+                key(1);
+                ticks(25);
+                steve.look = target.center().subtract(steve.eyePosition()).normalize();
             }
-            ticks(200);
-            // Heilung, oder Schaden erst beim zweiten Druck
-            boolean harmless = ability.id().equals("nature.blossom_heal")
-                    || !recast && List.of("earth.boulder", "shadow.shadow_step", "shadow.nightfall").contains(ability.id());
-            assertTrue(harmless || target.damage > 0, ability.id() + " trifft nicht");
-            // Samt Nachbrennen, mit und ohne Nachsetzen: kein Ein-Knopf-Kill (20 Punkte = volles Leben ohne Rüstung).
-            double limit = slot == 3 ? 15 : 10;
-            assertTrue(target.damage <= limit, ability.id() + " macht " + target.damage + " Schaden");
-            assertTrue(platform.effects.stream().filter(e -> e.startsWith("p:")).count() > 400, ability.id() + ": zu wenig Partikel");
-            assertTrue(platform.effects.stream().anyMatch(e -> e.startsWith("s:")), ability.id() + ": kein Sound");
-            assertClean(target, arena.living(steve));
-            clock.advance(Duration.ofMinutes(5));
-            ticks(140); // Kontroll-Schutz läuft aus
+            damage[run] = target.damage;
+            clock.advance(Duration.ofMinutes(1));
         }
+        assertEquals(damage[0] + 3, damage[1], 0.01, "1,5 Herzen Hinrichtung");
     }
 
     @Test
@@ -200,31 +312,6 @@ class PowersTest {
         assertEquals(0, core.powers().control(target, 40));
         ticks(6 * 20 + 1);
         assertEquals(40, core.powers().control(target, 40));
-    }
-
-    @Test
-    void recastWorksDuringCooldownAndShowsInHud() {
-        crystal("wind");
-        steve.look = new Vec3(0, 0, 1);
-        key(1);
-        ticks(12);
-        assertTrue(steve.lastActionBar().contains("§e↻"), steve.lastActionBar());
-        assertTrue(steve.position.z() > 2, "nach vorn gesprungen: " + steve.position);
-        key(1);
-        assertEquals(0, steve.position.z(), 0.01, "zurück beim Windecho");
-    }
-
-    @Test
-    void ambushAddsDamageToNextMeleeHitOnly() {
-        crystal("shadow");
-        Arena.Dummy target = arena.add(0, 6);
-        ticks(1);
-        key(1);
-        assertTrue(steve.position.z() > 6, "hinter dem Ziel: " + steve.position);
-        core.onMeleeHit(steve, target);
-        assertEquals(3, target.damage, 0.01, "1,5 Herzen Bonus");
-        core.onMeleeHit(steve, target);
-        assertEquals(3, target.damage, 0.01);
     }
 
     @Test

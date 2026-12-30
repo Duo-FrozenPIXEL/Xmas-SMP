@@ -1,12 +1,10 @@
 package de.xmassmp.power;
 
-import de.xmassmp.effect.DisplayHandle;
 import de.xmassmp.effect.DisplaySpec;
 import de.xmassmp.effect.DisplayTransform;
 import de.xmassmp.effect.Easing;
 import de.xmassmp.effect.EffectCanvas;
 import de.xmassmp.effect.EffectHandle;
-import de.xmassmp.effect.EffectTimeline;
 import de.xmassmp.effect.ParticleSpec;
 import de.xmassmp.effect.Shapes;
 import de.xmassmp.platform.CombatHost;
@@ -14,26 +12,26 @@ import de.xmassmp.platform.LivingHandle;
 import de.xmassmp.util.Rgb;
 import de.xmassmp.util.Vec3;
 
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/** Natur: Heilung, Schutz und Fesseln. */
+/** Natur: Heranziehen, Gift, Lebensraub. */
 final class NaturePowers {
 
     private static final Rgb LEAF = Rgb.hex("#3FD45A");
     private static final Rgb MOSS = Rgb.hex("#1F7A3A");
     private static final Rgb PETAL = Rgb.hex("#FF9FD6");
     private static final Rgb POLLEN = Rgb.hex("#FFF2A8");
+    private static final ParticleSpec THORN = ParticleSpec.transition(LEAF, MOSS, 1.3f);
 
     private NaturePowers() {
     }
 
     static List<Power> create(PowerRuntime runtime) {
-        return List.of(new VineThrow(runtime), new LotusGarden(runtime), new WorldTree(runtime));
+        return List.of(new VineWhip(runtime), new ThornBlade(runtime), new ForestGuardian(runtime));
     }
 
     /** Gewundene Ranke mit Blättern zwischen zwei Punkten. */
@@ -63,19 +61,32 @@ final class NaturePowers {
                 }).build(), target::position);
     }
 
+    /** Dornen platzen aus dem Ziel. */
+    private static void thorns(Cast cast, LivingHandle target, double size) {
+        cast.play(Power.timeline().sound(0, Power.snd("block.sweet_berry_bush.pick_berries", 1.6, 0.6, "entity.evoker_fangs.attack", 0.8, 1.3))
+                .during(0, 5, Easing.EASE_OUT, (c, p, f) -> {
+                    if (f == 0) {
+                        c.particle(Power.crumbs("minecraft:azalea_leaves", (int) (25 * size), 0.4, 0.15), Vec3.ZERO);
+                        c.particle(Power.p("crit", (int) (14 * size), 0.2, 0.4), Vec3.ZERO);
+                    }
+                    c.particles(THORN, Shapes.sphere(0.3 + 1.3 * size * p, (int) (24 * size)));
+                }).build(), target::center);
+    }
+
     // ------------------------------------------------------------------ Primär
 
-    /** Ranke: fesselt Gegner oder zieht den Anwender zum angepeilten Block. */
-    private static final class VineThrow extends Power {
-        private static final int SWING_TICKS = 26;
+    /** Rankenpeitsche reißt Gegner heran (oder dich zum Block); der Abschluss fesselt und durchbohrt. */
+    private static final class VineWhip extends Power {
+        private static final int REACH_TICKS = 4;
+        private static final int SWING_TICKS = 22;
 
-        VineThrow(PowerRuntime runtime) {
+        VineWhip(PowerRuntime runtime) {
             super(runtime, "nature.vine_snare", 1);
         }
 
         @Override
         String problem(Cast cast) {
-            if (cast.lookTarget(cast.number("range")) != null) {
+            if (cast.prey(cast.number("range")) != null) {
                 return null;
             }
             if (!anchor(cast).hit()) {
@@ -90,55 +101,55 @@ final class NaturePowers {
 
         @Override
         void cast(Cast cast) {
-            LivingHandle target = cast.lookTarget(cast.number("range"));
-            if (target != null) {
-                snare(cast, target);
-            } else {
+            LivingHandle target = cast.prey(cast.number("range"));
+            if (target == null) {
                 swing(cast, anchor(cast).point());
+                return;
             }
+            Hunt.mark(cast, target, 20, ParticleSpec.dust(LEAF, 0.9f));
+            cast.play(timeline().sound(0, snd("entity.fishing_bobber.throw", 1, 0.6, "block.cave_vines.place", 1.4, 0.8,
+                    "item.trident.throw", 0.7, 1.5)).during(0, 12, (c, p, f) -> {
+                        Vec3 hand = cast.player.position().add(0, 1.1, 0);
+                        vine(c, hand, hand.lerp(target.center(), Math.min(1, (f + 1.0) / REACH_TICKS)), f * 0.8);
+                    }).at(REACH_TICKS, c -> {
+                        if (cast.reachable(target)) {
+                            lash(cast, target);
+                        }
+                    }).build(), cast.origin);
         }
 
-        private void snare(Cast cast, LivingHandle target) {
-            cast.play(timeline().sound(0, snd("entity.fishing_bobber.throw", 1, 0.6, "block.cave_vines.place", 1.4, 0.8))
-                    .during(0, 6, Easing.EASE_OUT, (c, p, f) -> {
-                        Vec3 hand = cast.player.eyePosition().add(0, -0.4, 0);
-                        vine(c, hand, hand.lerp(target.center(), Math.max(0.1, p)), f * 0.8);
-                    })
-                    .at(6, c -> {
-                        if (!target.isAlive()) {
-                            return;
-                        }
-                        cast.hurt(target, cast.number("damageHearts"));
-                        bind(cast, target, cast.control(target, cast.scaledSeconds("rootSeconds")));
-                        c.particleAt(crumbs("minecraft:azalea_leaves", 24, 0.4, 0.1), target.center());
-                    }).build(), cast.origin);
+        private void lash(Cast cast, LivingHandle target) {
+            cast.hurt(target, cast.comboDamage());
+            Vec3 to = cast.self.center().subtract(target.center());
+            if (to.length() > 2.2) {
+                target.setVelocity(to.normalize().scale(Math.min(1.3, 0.3 + to.length() * 0.13)).add(0, 0.25, 0));
+            }
+            thorns(cast, target, cast.isFinisher() ? 1.3 : 0.7);
+            if (cast.isFinisher()) {
+                target.addEffect("minecraft:poison", cast.scaledSeconds("poisonSeconds"), 1, true);
+                // Erst heranfliegen lassen, dann festhalten.
+                cast.play(timeline().at(8, c -> bind(cast, target, cast.control(target, cast.scaledSeconds("rootSeconds"))))
+                        .build(), cast.origin);
+            }
         }
 
         private void swing(Cast cast, Vec3 hook) {
             runtime.preventFall(cast.player.uuid(), 80);
-            runtime.scaleCooldown(cast.context.data(), cast.id, cast.number("swingCooldownFactor"));
             EffectHandle[] rope = new EffectHandle[1];
-            rope[0] = cast.play(timeline().sound(0, snd("entity.fishing_bobber.throw", 1.2, 0.5, "block.vine.step@3", 2, 0.7,
-                    "item.crossbow.loading_middle@3", 0.8, 0.8)).during(0, SWING_TICKS, (c, p, f) -> {
+            rope[0] = cast.play(timeline().sound(0, snd("entity.fishing_bobber.throw", 1.2, 0.5, "block.vine.step@3", 2, 0.7))
+                    .during(0, SWING_TICKS, (c, p, f) -> {
                         Vec3 hand = cast.self.center();
                         Vec3 to = hook.subtract(hand);
-                        double grown = Math.min(1, (f + 1) / 4.0);
-                        vine(c, hand, hand.lerp(hook, grown), f * 0.6);
-                        if (f % 3 == 0) {
-                            c.particleAt(p("cherry_leaves", 3, 0.3, 0), hand);
-                            c.particlesAt(ParticleSpec.dust(PETAL, 1f), Shapes.offset(Shapes.flower(0.6, 5, 20, f * 0.1), hook));
-                        }
-                        if (f < 3) {
+                        vine(c, hand, hand.lerp(hook, Math.min(1, (f + 1) / 3.0)), f * 0.6);
+                        if (f < 2) {
                             return;
                         }
                         if (to.length() < 2 || f == SWING_TICKS - 1) {
                             rope[0].cancel();
-                            // Kleiner Schwung über die Kante
-                            cast.self.setVelocity(to.normalize().scale(0.35).add(0, 0.55, 0));
-                            c.soundAt(snd("block.azalea_leaves.break", 1.4, 0.9), hand);
+                            cast.self.setVelocity(to.normalize().scale(0.4).add(0, 0.55, 0));
                             c.particleAt(crumbs("minecraft:azalea_leaves", 20, 0.4, 0.08), hand);
                         } else {
-                            cast.self.setVelocity(to.normalize().scale(Math.min(1.25, 0.45 + f * 0.12)).add(0, 0.06, 0));
+                            cast.self.setVelocity(to.normalize().scale(Math.min(1.35, 0.55 + f * 0.14)).add(0, 0.06, 0));
                             cast.self.resetFall();
                         }
                     }).build(), cast.origin);
@@ -147,249 +158,213 @@ final class NaturePowers {
 
     // ------------------------------------------------------------------ Sekundär
 
-    /** Riesiger Lotus: heilt Verbündete im Kreis und stößt beim Verblühen Gegner fort. */
-    private static final class LotusGarden extends Power {
-        private static final int PETALS = 8;
-
-        LotusGarden(PowerRuntime runtime) {
+    /** Treffer vergiften, heilen dich und pflanzen Blutsamen; nochmal drücken lässt alle Samen platzen. */
+    private static final class ThornBlade extends Power {
+        ThornBlade(PowerRuntime runtime) {
             super(runtime, "nature.blossom_heal", 2);
         }
 
         @Override
         void cast(Cast cast) {
-            double radius = cast.radius("radius");
-            int duration = Math.max(20, cast.scaledSeconds("durationSeconds"));
-            Vec3 center = cast.origin;
-            DisplayHandle[] petals = new DisplayHandle[PETALS * 2];
-
-            EffectTimeline.Builder t = timeline().sound(0, snd("block.azalea_leaves.place", 1.5, 0.6, "block.amethyst_block.chime", 1.5, 0.8,
-                    "block.beacon.ambient", 1, 1.6, "block.spore_blossom.place@6", 1.4, 0.8));
-            t.during(0, duration, (c, p, f) -> {
-                if (f == 0) {
-                    for (int i = 0; i < petals.length; i++) {
-                        petals[i] = c.display(DisplaySpec.block(i < PETALS ? "minecraft:cherry_leaves" : "minecraft:flowering_azalea_leaves")
-                                .transform(petal(i, 0.05, 80)), petalSpot(i, 0.3));
-                    }
+            int duration = Math.max(40, cast.scaledSeconds("durationSeconds"));
+            int most = (int) cast.number("maxSeeds");
+            Map<UUID, LivingHandle> hosts = new LinkedHashMap<>();
+            Map<UUID, Integer> seeds = new HashMap<>();
+            EffectHandle[] glow = new EffectHandle[1];
+            cast.self.heal(cast.number("healHearts") * 2);
+            runtime.arm(cast, new PowerRuntime.Weapon(cast.number("bonusHearts"), (foe, count) -> {
+                hosts.put(foe.uuid(), foe);
+                seeds.merge(foe.uuid(), 1, (a, b) -> Math.min(most, a + b));
+                cast.self.heal(cast.number("lifestealHearts") * 2);
+                foe.addEffect("minecraft:poison", cast.scaledSeconds("poisonSeconds"), 0, true);
+                Hunt.slash(cast, foe.center(), cast.player.lookDirection(), 1.4, count % 2 == 0 ? 0.7 : -0.7, THORN);
+                cast.play(timeline().sound(0, snd("block.sweet_berry_bush.place", 1.2, 0.8)).at(0, c ->
+                        c.particle(ParticleSpec.trail(PETAL, cast.self.center(), 9).count(5).spread(0.3), Vec3.ZERO)).build(), foe.center());
+            }));
+            glow[0] = cast.play(timeline().sound(0, snd("block.azalea_leaves.place", 1.5, 0.6, "block.amethyst_block.chime", 1.5, 0.8,
+                    "block.spore_blossom.place@4", 1.4, 0.8)).during(0, duration, (c, p, f) -> {
+                        if (f < 8) {
+                            c.particles(ParticleSpec.dust(PETAL, 1.1f), Shapes.offset(Shapes.flower(2 - 0.2 * f, 6, 30, f * 0.15), up(0.1 + 0.2 * f)));
+                        }
+                        if (f % 3 == 0) {
+                            Hunt.blade(cast, c, THORN, p("cherry_leaves"), f);
+                            c.particle(ParticleSpec.dust(POLLEN, 0.8f), Shapes.orbitPoint(0.9, f * 0.2, 0.4, 0).add(0, 1, 0));
+                        }
+                        if (f % 2 == 0) {
+                            // Samen kreisen sichtbar um ihren Wirt.
+                            hosts.values().forEach(foe -> {
+                                int n = seeds.getOrDefault(foe.uuid(), 0);
+                                for (int i = 0; i < n && cast.reachable(foe); i++) {
+                                    c.particleAt(ParticleSpec.dust(PETAL, 1f), foe.position().add(
+                                            Shapes.orbitPoint(0.75, f * 0.18 + i * 2 * Math.PI / n, 0.2, 0)).add(0, 1.2, 0));
+                                }
+                            });
+                        }
+                        if (f == duration - 1) {
+                            burst(cast, hosts, seeds);
+                        }
+                    }).build(), cast.player::position);
+            cast.recast(duration, 1, () -> {
+                if (hosts.isEmpty()) {
+                    runtime.hud.flash(cast.player, "§7Noch keine Blutsamen – triff erst einen Gegner.");
+                    return false;
                 }
-                if (f == 1) {
-                    for (int i = 0; i < petals.length; i++) {
-                        petals[i].transform(petal(i, 1, i < PETALS ? 20 : 55), 12);
-                        petals[i].moveTo(center.add(petalSpot(i, 1)), 12);
-                    }
-                }
-                if (f % 4 == 0) {
-                    Sigils.draw(c, cast.ground, cast.crystal, center, radius, f * 0.02, Math.min(1, (f + 4) / 10.0));
-                    c.particle(p("cherry_leaves", 4, radius * 0.35, 0), up(3));
-                }
-                // Pollen steigen in einer Doppelhelix auf
-                for (int s = 0; s < 2; s++) {
-                    double h = (f * 0.09 + s * 0.5) % 1 * 2.8;
-                    double a = f * 0.3 + s * Math.PI;
-                    c.particle(ParticleSpec.dust(s == 0 ? POLLEN : PETAL, 1f), new Vec3(Math.cos(a) * 0.8, 0.4 + h, Math.sin(a) * 0.8));
-                }
-                if (f % 10 == 5) {
-                    for (LivingHandle ally : cast.host.allies(cast.player, cast.world, center, radius)) {
-                        ally.heal(cast.number("healHeartsPerSecond") * cast.context.strength());
-                        ally.removeEffect("minecraft:poison");
-                        ally.removeEffect("minecraft:wither");
-                        c.particleAt(p("heart"), ally.position().add(0, ally.height() + 0.3, 0));
-                        c.particleAt(ParticleSpec.trail(LEAF, ally.center(), 10).count(3).spread(0.3), center.add(0, 1, 0));
-                    }
-                }
-                if (f % 20 == 5) {
-                    c.sound(snd("block.amethyst_block.resonate", 1, 1 + (float) p * 0.6));
-                }
+                glow[0].cancel();
+                runtime.disarm(cast);
+                burst(cast, hosts, seeds);
+                return true;
             });
-            wave(t.sound(duration, snd("entity.firework_rocket.twinkle", 1.4, 0.9, "block.azalea_leaves.break", 2, 0.6,
-                    "entity.breeze.wind_burst", 0.8, 1.2)), duration, 8, cast, center, radius + 1, 3, (c, r) -> {
-                c.particlesAt(p("cherry_leaves", 1, 0.2, 0), cast.ground.drape(center, Shapes.offset(Shapes.ring(r, around(r, 0.6), r), up(0.8))));
-                c.particlesAt(ParticleSpec.transition(PETAL, LEAF, 1.6f), cast.ground.drape(center, Shapes.flower(r, 6, around(r, 0.3), 0)));
-            }, target -> Cast.knock(target, center, cast.number("bloomKnockback"), 0.35));
-            cast.play(t.build(), center);
         }
 
-        private static Vec3 petalSpot(int i, double open) {
-            double a = 2 * Math.PI * i / PETALS + (i >= PETALS ? Math.PI / PETALS : 0);
-            double r = (i < PETALS ? 1.35 : 0.75) * open;
-            return new Vec3(Math.cos(a) * r, i < PETALS ? 0.25 : 0.5, Math.sin(a) * r);
-        }
-
-        private static DisplayTransform petal(int i, double size, float tilt) {
-            double a = 360.0 * i / PETALS + (i >= PETALS ? 180.0 / PETALS : 0);
-            return DisplayTransform.IDENTITY.withScale(new Vec3(0.75 * size, 0.1, 1.2 * size)).withRotation((float) (90 - a), -tilt, 0);
+        private void burst(Cast cast, Map<UUID, LivingHandle> hosts, Map<UUID, Integer> seeds) {
+            for (LivingHandle foe : hosts.values()) {
+                int n = seeds.getOrDefault(foe.uuid(), 0);
+                if (n > 0 && cast.reachable(foe) && foe.position().subtract(cast.player.position()).length() < 32) {
+                    cast.hurt(foe, n * cast.number("seedDamageHearts"));
+                    cast.self.heal(n * cast.number("lifestealHearts"));
+                    thorns(cast, foe, 0.7 + 0.2 * n);
+                    cast.play(timeline().sound(0, snd("entity.firework_rocket.twinkle", 1.2, 0.8, "entity.generic.explode", 0.5, 1.5)).at(0, c -> {
+                        c.particle(p("cherry_leaves", 10 * n, 0.6, 0), up(0.5));
+                        c.particle(ParticleSpec.trail(LEAF, cast.self.center(), 12).count(4 * n).spread(0.4), Vec3.ZERO);
+                    }).build(), foe.center());
+                }
+            }
+            seeds.clear();
         }
     }
 
     // ------------------------------------------------------------------ Ultimate
 
-    /** Weltenbaum: Heilzone und Wurzelschläge; Gegner können den Stamm fällen. */
-    private static final class WorldTree extends Power {
-        private static final int CHARGE = 30;
-        private static final int STRIKE_EVERY = 30;
-        /** Krone: Versatz und Größe der Blattblöcke. */
-        private static final double[][] CROWN = {{0, 7.6, 0, 2.8}, {1.9, 6.7, 0.4, 2.1}, {-1.8, 6.6, 0.8, 2.2}, {0.4, 6.5, -1.9, 2.1},
-                {-0.5, 6.8, 1.9, 2}, {1.4, 7.9, -1.2, 1.7}, {-1.3, 8, -0.9, 1.7}, {0, 9.1, 0.2, 1.8}};
+    /** Waldwächter: gewachsen, heilt sich, Wurzeln jagen das Opfer und Treffer schlagen Dornenwellen. */
+    private static final class ForestGuardian extends FormPower {
+        private static final String SCALE = "minecraft:scale";
+        private static final String GROW = "nature_growth";
 
-        WorldTree(PowerRuntime runtime) {
-            super(runtime, "nature.world_tree", 3);
-        }
-
-        private static Vec3 spot(Cast cast) {
-            Vec3 ahead = cast.origin.add(cast.heading().scale(2.5));
-            double y = cast.host.groundY(cast.world, ahead, 2, 4);
-            return Double.isNaN(y) ? cast.origin : new Vec3(ahead.x(), y, ahead.z());
+        ForestGuardian(PowerRuntime runtime) {
+            super(runtime, "nature.world_tree");
         }
 
         @Override
-        void cast(Cast cast) {
-            Vec3 center = spot(cast);
-            GroundMap ground = new GroundMap(cast.host, cast.world, center.y(), 5, 8);
-            double radius = cast.radius("radius");
-            int duration = Math.max(60, cast.scaledSeconds("durationSeconds"));
-            int[] hits = {0};
-            Map<UUID, Integer> strikes = new HashMap<>();
-            List<DisplayHandle> tree = new ArrayList<>();
-            EffectHandle[] life = new EffectHandle[1];
-            cast.interruptibleFor(CHARGE);
+        void gather(Cast cast, EffectCanvas c, double p, int f) {
+            if (f == 0) {
+                c.sound(snd("block.wood.break", 2, 0.5, "block.azalea_leaves.place", 2, 0.6, "block.beacon.activate@4", 1.2, 0.8));
+            }
+            c.particles(THORN, Shapes.offset(Shapes.spiral(1.2, 2.4 * p + 0.2, 2, 20, f * 0.3), up(0)));
+            c.particles(ParticleSpec.dust(PETAL, 1.1f), Shapes.offset(Shapes.flower(2.2 * p + 0.3, 6, 30, f * 0.08), up(0.1)));
+        }
 
-            EffectTimeline.Builder t = timeline().sound(0, snd("block.wood.break", 2, 0.5, "block.beacon.activate", 1.6, 0.8,
-                    "block.azalea_leaves.place@8", 2, 0.6, "block.wood.place@14", 2, 0.5, "block.azalea_leaves.place@20", 2, 0.7,
-                    "ui.toast.challenge_complete@28", 0.6, 1.3));
-            t.during(0, CHARGE + duration, (c, p, f) -> {
-                double grow = Math.min(1, (f + 1.0) / CHARGE);
-                grow(c, tree, grow, f, center);
-                if (f % 4 == 0) {
-                    Sigils.draw(c, ground, cast.crystal, center, radius, f * 0.012, Math.min(1, grow * 1.4));
-                    c.particle(p("cherry_leaves", 5, 2.2, 0).visibleFromAfar(), up(6.5 * grow));
-                    c.particle(p("spore_blossom_air", 3, 2, 0), up(4));
+        @Override
+        void transform(Body body) {
+            Cast cast = body.cast;
+            cast.onEnd(() -> cast.self.unmodify(SCALE, GROW));
+            cast.play(timeline().sound(0, snd("entity.ravager.roar", 1, 0.8, "item.totem.use", 0.6, 1.1)).during(0, 9, Easing.EASE_OUT, (c, p, f) -> {
+                if (f == 0) {
+                    c.particle(crumbs("minecraft:azalea_leaves", 60, 0.8, 0.2), up(1.2));
+                    c.particle(p("totem_of_undying", 40, 0.5, 0.4), up(1.2));
                 }
-                if (f < CHARGE) {
-                    c.particles(ParticleSpec.transition(LEAF, MOSS, 1.6f).visibleFromAfar(), Shapes.spiral(1.5 - grow * 0.5, 8 * grow, 3, 26, f * 0.3));
+                c.particles(ParticleSpec.transition(PETAL, LEAF, 1.8f).visibleFromAfar(), Shapes.offset(Shapes.sphere(0.4 + 3.5 * p, 50), up(1)));
+            }).build(), cast.player.position());
+        }
+
+        @Override
+        List<Boost> boosts() {
+            return List.of(new Boost("minecraft:attack_damage", 0.25, true), new Boost("minecraft:movement_speed", 0.2, true),
+                    new Boost("minecraft:knockback_resistance", 0.6, false), new Boost("minecraft:step_height", 0.6, false),
+                    new Boost("minecraft:entity_interaction_range", 0.5, false));
+        }
+
+        @Override
+        void live(Body body, EffectCanvas c, int f) {
+            Cast cast = body.cast;
+            if (f % 5 == 0) {
+                boolean room = cast.host.clearPath(cast.world, cast.player.position().add(0, 0.6, 0), cast.player.position().add(0, 2.7, 0));
+                if (room) {
+                    cast.self.modify(SCALE, GROW, cast.number("growth"), true);
+                } else {
+                    cast.self.unmodify(SCALE, GROW);
+                }
+            }
+            // Geweih und blühende Schultern
+            for (int i = 0; i < 4; i++) {
+                int side = i % 2 == 0 ? 1 : -1;
+                Vec3 at = i < 2 ? beside(cast, 0.45 * side, -0.05, 2.75) : beside(cast, 0.7 * side, -0.15, 1.85);
+                if (f == 0) {
+                    DisplaySpec spec = i < 2 ? DisplaySpec.block("minecraft:oak_log").transform(DisplayTransform.IDENTITY
+                            .withScale(new Vec3(0.14, 0.75, 0.14)).withRotation(0, 0, -28 * side))
+                            : DisplaySpec.block("minecraft:flowering_azalea_leaves").scale(0.5);
+                    body.parts.add(c.displayAt(spec, at));
+                } else {
+                    body.parts.get(i).moveTo(at, 1);
+                }
+            }
+            if (f % 4 == 0) {
+                c.particle(p("cherry_leaves", 2, 0.6, 0), up(2.2));
+                c.particles(ParticleSpec.dust(LEAF, 0.9f), Shapes.offset(Shapes.flower(0.9, 5, 14, f * 0.05), up(0.1)));
+                Hunt.blade(cast, c, THORN, p("happy_villager"), f);
+            }
+            if (f % 20 == 10) {
+                cast.self.heal(cast.number("healHeartsPerSecond") * 2);
+            }
+            int every = Math.max(10, cast.seconds("rootEverySeconds"));
+            if (f % every == every / 2) {
+                LivingHandle target = cast.prey(cast.number("rootRange"));
+                if (target != null) {
+                    seeker(cast, target);
+                }
+            }
+        }
+
+        /** Wurzel läuft unterirdisch dem Ziel nach und schnellt unter ihm hervor. */
+        private void seeker(Cast cast, LivingHandle target) {
+            Vec3[] at = {cast.player.position()};
+            EffectHandle[] run = new EffectHandle[1];
+            run[0] = cast.play(timeline().sound(0, snd("block.rooted_dirt.break", 1.6, 0.6)).during(0, 24, (c, p, f) -> {
+                if (!cast.reachable(target)) {
+                    run[0].cancel();
                     return;
                 }
-                if (f == CHARGE) {
-                    c.hitboxAt(center, 1.6, 5.5, attacker -> chop(cast, c, attacker, center, hits, life[0]));
+                Vec3 to = target.position().subtract(at[0]);
+                Vec3 flat = new Vec3(to.x(), 0, to.z());
+                Vec3 next = flat.length() < 0.8 ? target.position() : at[0].add(flat.normalize().scale(0.9));
+                double y = cast.host.groundY(cast.world, next, 2, 5);
+                at[0] = new Vec3(next.x(), Double.isNaN(y) ? next.y() : y, next.z());
+                c.particleAt(crumbs("minecraft:rooted_dirt", 8, 0.2, 0.05), at[0].add(0, 0.1, 0));
+                c.particleAt(ParticleSpec.dust(MOSS, 1.4f).count(3).spread(0.15), at[0].add(0, 0.15, 0));
+                if (flat.length() < 0.8 && Math.abs(to.y()) < 3) {
+                    run[0].cancel();
+                    cast.hurt(target, cast.number("rootDamageHearts"));
+                    cast.slow(target, 30, 2);
+                    thorns(cast, target, 0.8);
+                    vine(c, at[0], target.center().add(0, 0.8, 0), f);
                 }
-                int age = f - CHARGE;
-                if (age % 10 == 5) {
-                    for (LivingHandle ally : cast.host.allies(cast.player, cast.world, center, radius)) {
-                        ally.heal(cast.number("healHeartsPerSecond") * cast.context.strength());
-                        c.particleAt(p("heart"), ally.position().add(0, ally.height() + 0.3, 0));
-                        c.particleAt(ParticleSpec.trail(PETAL, ally.center(), 14).count(3).spread(0.8), center.add(0, 6, 0));
-                    }
-                }
-                if (age % STRIKE_EVERY == 10 && age < duration - 15) {
-                    int limit = (int) cast.number("maxRootsPerTarget");
-                    cast.foesInCircle(center, radius, 5).stream()
-                            .filter(foe -> strikes.getOrDefault(foe.uuid(), 0) < limit)
-                            .sorted(Comparator.comparingDouble(foe -> horizontal(foe, center))).limit(4)
-                            .forEach(foe -> {
-                                strikes.merge(foe.uuid(), 1, Integer::sum);
-                                rootStrike(cast, center, foe);
-                            });
-                }
-            });
-            t.at(CHARGE + duration, c -> bloom(cast, c, center, radius));
-            life[0] = cast.play(t.build(), center);
+            }).build(), cast.origin);
         }
 
-        private static void grow(EffectCanvas c, List<DisplayHandle> tree, double grow, int f, Vec3 center) {
-            if (f == 0) {
-                for (int i = 0; i < 4; i++) {
-                    tree.add(c.display(DisplaySpec.block(i == 0 ? "minecraft:oak_wood" : "minecraft:cherry_wood").scale(0.05), up(0.2)));
-                }
-                for (int i = 0; i < CROWN.length; i++) {
-                    DisplaySpec leaf = DisplaySpec.block(i % 3 == 1 ? "minecraft:flowering_azalea_leaves" : "minecraft:cherry_leaves").scale(0.05);
-                    tree.add(c.display(i == 0 ? leaf.glow(PETAL) : leaf, up(0.5)));
-                }
-                // Drei Laternen hängen in der Krone.
-                for (int i = 0; i < 3; i++) {
-                    tree.add(c.display(DisplaySpec.block("minecraft:shroomlight").scale(0.05).fullBright(), up(0.5)));
-                }
-            }
-            if (f == 1) {
-                for (int i = 0; i < 4; i++) {
-                    double width = 1.5 - i * 0.2;
-                    tree.get(i).moveTo(center.add(0, 0.8 + i * 1.6, 0), 16 + i * 3);
-                    tree.get(i).transform(DisplayTransform.IDENTITY.withScale(new Vec3(width, 1.65, width)).withRotation(i * 20, 0, 0), 16 + i * 3);
-                }
-            }
-            if (f == 12) {
-                for (int i = 0; i < CROWN.length; i++) {
-                    tree.get(4 + i).moveTo(center.add(CROWN[i][0], CROWN[i][1], CROWN[i][2]), 16);
-                    tree.get(4 + i).transform(DisplayTransform.scaled(CROWN[i][3]).withRotation(i * 35, i * 8, 0), 16);
-                }
-                for (int i = 0; i < 3; i++) {
-                    double a = i * 2.1;
-                    tree.get(12 + i).moveTo(center.add(Math.cos(a) * 1.7, 5, Math.sin(a) * 1.7), 16);
-                    tree.get(12 + i).transform(DisplayTransform.scaled(0.35), 16);
-                }
-            }
-            if (f > 30 && f % 20 == 0) {
-                // Die Krone atmet.
-                for (int i = 0; i < CROWN.length; i++) {
-                    double breath = 1 + 0.05 * (f / 20 % 2 == 0 ? 1 : -1);
-                    tree.get(4 + i).transform(DisplayTransform.scaled(CROWN[i][3] * breath).withRotation(i * 35, i * 8, 0), 20);
-                }
+        @Override
+        void strike(Body body, LivingHandle target, int count) {
+            Cast cast = body.cast;
+            target.addEffect("minecraft:poison", 40, 0, true);
+            Hunt.slash(cast, target.center(), cast.player.lookDirection(), 2, count % 2 == 0 ? 0.5 : -0.5, THORN);
+            splash(cast, target.center(), 3, cast.number("splashDamageHearts"), target, foe -> thorns(cast, foe, 0.6));
+            if (count % 3 == 0) {
+                bind(cast, target, cast.control(target, 16));
             }
         }
 
-        private void rootStrike(Cast cast, Vec3 center, LivingHandle foe) {
-            Vec3 at = foe.position();
-            GroundMap ground = new GroundMap(cast.host, cast.world, at.y(), 3, 5);
-            cast.play(timeline().during(0, 12, (c, p, f) -> {
-                        // Die Wurzel kriecht sichtbar auf ihr Ziel zu.
-                        Vec3 head = ground.snap(center.lerp(at, p));
-                        c.particleAt(crumbs("minecraft:rooted_dirt", 6, 0.2, 0.02), head);
-                        c.particleAt(ParticleSpec.dust(MOSS, 1.4f).count(3).spread(0.15), head);
-                        c.particlesAt(ParticleSpec.dust(LEAF, 1f), ground.drape(at, Shapes.ring(1.3, 14, f * 0.2)));
-                    })
-                    .at(12, c -> {
-                        c.soundAt(snd("block.rooted_dirt.break", 2, 0.5, "entity.evoker_fangs.attack", 1.2, 0.7), at);
-                        c.particleAt(crumbs("minecraft:mangrove_roots", 30, 0.4, 0.15), at.add(0, 0.5, 0));
-                        c.particlesAt(ParticleSpec.transition(LEAF, MOSS, 1.5f), Shapes.offset(Shapes.spiral(0.9, 2.4, 2, 30, 0), at));
-                        for (LivingHandle hit : cast.foesInCircle(at, 1.3, 2.5)) {
-                            cast.hurt(hit, cast.number("rootDamageHearts"));
-                            bind(cast, hit, cast.control(hit, cast.scaledSeconds("rootSeconds")));
-                        }
-                    }).build(), at);
-        }
-
-        private void chop(Cast cast, EffectCanvas c, UUID attacker, Vec3 center, int[] hits, EffectHandle life) {
-            boolean ally = cast.host.allies(cast.player, cast.world, center, 64).stream().anyMatch(a -> a.uuid().equals(attacker));
-            int needed = (int) cast.number("hitsToFell");
-            if (ally || life.isDone() || hits[0] >= needed) {
-                return;
+        @Override
+        void finale(Body body) {
+            Cast cast = body.cast;
+            cast.self.heal(cast.number("finaleHealHearts") * 2);
+            for (LivingHandle foe : cast.foes(cast.self.center(), cast.radius("finaleRadius"))) {
+                cast.hurt(foe, cast.number("finaleDamageHearts"));
+                thorns(cast, foe, 1.4);
+                Cast.knock(foe, cast.player.position(), 0.5, 0.4);
             }
-            hits[0]++;
-            c.soundAt(snd("block.wood.break", 1.6, 0.6 + 0.08 * hits[0]), center);
-            c.particleAt(crumbs("minecraft:oak_wood", 24, 0.5, 0.1), center.add(0, 1.3, 0));
-            runtime.platform.player(attacker).ifPresent(p -> runtime.hud.flash(p, "§aWeltenbaum: §f" + hits[0] + "/" + needed + " Schläge"));
-            if (hits[0] >= needed) {
-                life.cancel();
-                runtime.hud.flash(cast.player, "§cDein Weltenbaum wurde gefällt!");
-                cast.play(timeline().sound(0, snd("block.wood.break", 3, 0.5, "entity.zombie.break_wooden_door", 1.4, 0.6,
-                        "block.azalea_leaves.break@6", 2.5, 0.6)).during(0, 14, Easing.EASE_IN, (k, p, f) -> {
-                            k.particle(crumbs("minecraft:cherry_wood", 14, 0.5, 0.05), up(6 * (1 - p)));
-                            k.particle(crumbs("minecraft:cherry_leaves", 26, 1.8, 0.05), up(7 * (1 - p)));
-                        }).build(), center);
-            }
-        }
-
-        private void bloom(Cast cast, EffectCanvas canvas, Vec3 center, double radius) {
-            for (LivingHandle ally : cast.host.allies(cast.player, cast.world, center, radius)) {
-                ally.addEffect("minecraft:absorption", cast.scaledSeconds("absorptionSeconds"), 0, true);
-                canvas.particlesAt(ParticleSpec.dust(POLLEN, 1.1f), Shapes.offset(Shapes.spiral(0.8, 2, 2, 24, 0), ally.position()));
-            }
-            cast.play(timeline().sound(0, snd("item.totem.use", 0.8, 1.2, "entity.firework_rocket.large_blast", 1.6, 1.1,
-                    "block.amethyst_block.chime@4", 2, 1.2)).during(0, 12, Easing.EASE_OUT, (c, p, f) -> {
-                        if (f == 0) {
-                            c.particle(ParticleSpec.flash(PETAL).visibleFromAfar(), up(7));
-                            c.particle(p("totem_of_undying", 70, 1.2, 0.5).visibleFromAfar(), up(6.5));
-                        }
-                        c.particles(ParticleSpec.transition(PETAL, LEAF, 1.8f).visibleFromAfar(), Shapes.offset(Shapes.sphere(1 + 5 * p, 70), up(6.5)));
-                        c.particles(p("cherry_leaves", 1, 0.3, 0), Shapes.offset(Shapes.ring(1 + radius * p, 24, f), up(5)));
-                    }).build(), center);
+            cast.play(timeline().sound(0, snd("entity.firework_rocket.large_blast", 1.6, 0.9, "block.azalea_leaves.break", 2, 0.6))
+                    .during(0, 10, Easing.EASE_OUT, (c, p, f) -> {
+                        c.particles(p("cherry_leaves", 1, 0.3, 0), Shapes.offset(Shapes.ring(1 + 5 * p, 24, f), up(1.5)));
+                        c.particles(ParticleSpec.transition(PETAL, LEAF, 1.7f), Shapes.offset(Shapes.flower(1 + 5 * p, 6, 50, 0), up(0.3)));
+                    }).build(), cast.player::position);
         }
     }
 }

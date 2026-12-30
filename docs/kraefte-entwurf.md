@@ -1,6 +1,6 @@
 # Xmas-SMP – Kräfte-Entwurf (alle 25 Fähigkeiten)
 
-**Status: umgesetzt in Version 1.0.0**, teils mit eigenen Ideen erweitert (Ketten-Beben, Echo-Böe, lenkbarer Tornado, Ranke als Enterhaken, fällbarer Weltenbaum …). Verbindlich sind die Werte in `config.default.jsonc` und die Übersicht in `ANLEITUNG.md` 7.5; dieses Dokument zeigt den Entwurf vom 2026-10-30.
+**Status: überholt.** Seit Version 1.1.0 sind die aktiven Kräfte auf Kampf in Bewegung ausgelegt (3 Ladungen, Waffen-Verstärkung, Verwandlungen). Verbindlich sind die Werte in `config.default.jsonc` und die Übersicht in `ANLEITUNG.md` 7.5; dieses Dokument zeigt den Entwurf vom 2026-10-30.
 Grundlage: `todo.md` Abschnitt 0 und 5, `docs/implementierungsplan.md` Abschnitt 1 (Energie- und Tier-Regeln), Effekt-Engine in `common/src/main/java/de/xmassmp/effect/`.
 „Aktiv 1“ aus `todo.md` heißt hier **Primär**, „Aktiv 2“ heißt **Sekundär**. Die fünf **Ultimates** sind neu.
 

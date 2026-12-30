@@ -10,6 +10,8 @@ import de.xmassmp.player.PlayerData;
  *
  * @param damageMultiplier Multiplikator aus {@code crystals.<id>.damageMultiplier}
  * @param strength         Faktor aus der Energie für Schaden, Dauer und Radius (über 0 bis 1)
+ * @param step             wievielte Ladung das ist (ab 1)
+ * @param steps            Ladungen insgesamt; {@code step == steps} ist der Abschluss der Kombo
  */
 public record AbilityContext(
         PlayerHandle player,
@@ -17,7 +19,14 @@ public record AbilityContext(
         Crystal crystal,
         EffectEngine effects,
         double damageMultiplier,
-        double strength) {
+        double strength,
+        int step,
+        int steps) {
+
+    public AbilityContext(PlayerHandle player, PlayerData data, Crystal crystal, EffectEngine effects,
+                          double damageMultiplier, double strength) {
+        this(player, data, crystal, effects, damageMultiplier, strength, 1, 1);
+    }
 
     /** Schaden inklusive Config-Multiplikator und Energie-Stärke. */
     public double scaledDamage(double base) {

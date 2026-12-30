@@ -18,11 +18,12 @@ import de.xmassmp.util.Vec3;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
-import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -35,6 +36,8 @@ public final class PowerRuntime implements PlayerListener {
 
     private static final int TICKS_PER_SECOND = 20;
     private static final String ROOT_KEY = "root";
+    /** Verstärkte Treffer höchstens so oft, passend zur Unverwundbarkeit nach einem Schlag. */
+    private static final int WEAPON_DELAY_TICKS = 8;
 
     /** Zweite Auslösung derselben Taste, solange sie offen ist – unabhängig vom Cooldown. */
     private static final class Recast {
@@ -49,13 +52,45 @@ public final class PowerRuntime implements PlayerListener {
         }
     }
 
-    private record Ambush(long until, double hearts, Consumer<LivingHandle> onHit) {
-    }
-
     private record Rooted(LivingHandle target, long until) {
     }
 
     private record Control(long tick, int count) {
+    }
+
+    private record Prey(LivingHandle target, long until) {
+    }
+
+    /** Verstärkte Waffe: Zusatzschaden und Reaktion auf jeden echten Nahkampftreffer. */
+    record Weapon(double bonusHearts, BiConsumer<LivingHandle, Integer> onHit) {
+    }
+
+    private static final class Wielded {
+        final Cast cast;
+        final Weapon weapon;
+        int hits;
+        long last = Long.MIN_VALUE / 2;
+
+        Wielded(Cast cast, Weapon weapon) {
+            this.cast = cast;
+            this.weapon = weapon;
+        }
+    }
+
+    /** Laufende Verwandlung. */
+    interface Form {
+        String name();
+
+        /** Verbleibende Ticks. */
+        int ticksLeft();
+
+        /** Ein Spieler wurde besiegt. */
+        void onKill();
+
+        /** @return {@code true}, wenn die Form in der Luft springen kann und es getan hat */
+        boolean airJump();
+
+        boolean canAirJump();
     }
 
     /** Gebiet, das mit anderen Kräften reagiert (z. B. facht ein Glutfeld einen Tornado an). */
@@ -74,13 +109,17 @@ public final class PowerRuntime implements PlayerListener {
 
     private final List<Cast> casts = new ArrayList<>();
     private final Map<UUID, Map<String, Recast>> recasts = new HashMap<>();
-    private final Map<UUID, Ambush> ambushes = new HashMap<>();
     private final Map<UUID, Rooted> rooted = new HashMap<>();
     private final Map<UUID, Control> controls = new HashMap<>();
     private final Map<UUID, Long> noFall = new HashMap<>();
     private final Map<UUID, Predicate<LivingHandle>> shields = new HashMap<>();
     private final Map<UUID, Long> combat = new HashMap<>();
     private final List<Zone> zones = new ArrayList<>();
+    private final Map<UUID, Prey> prey = new HashMap<>();
+    /** Je Spieler höchstens eine verstärkte Waffe pro Kraft (Sekundär und Verwandlung stapeln sich). */
+    private final Map<UUID, Map<String, Wielded>> weapons = new HashMap<>();
+    private final Map<UUID, Form> forms = new HashMap<>();
+    private BiConsumer<PlayerData, String> refill = (data, crystal) -> { };
     private long tick;
 
     public PowerRuntime(Platform platform, EffectEngine effects, HudService hud, Supplier<XmasConfig> config,
@@ -115,6 +154,10 @@ public final class PowerRuntime implements PlayerListener {
             if (cast.isDone()) {
                 casts.remove(cast);
                 cast.finish();
+            } else if (!cast.crystal.id().equals(cast.context.data().crystalId())) {
+                // Kristall mitten in der Kraft gewechselt
+                casts.remove(cast);
+                cast.cancel();
             }
         }
         recasts.values().removeIf(map -> {
@@ -130,11 +173,11 @@ public final class PowerRuntime implements PlayerListener {
             }
         }
         zones.removeIf(zone -> zone.until() <= tick);
+        prey.values().removeIf(entry -> entry.until() <= tick || !entry.target().isAlive());
         if (ticks % 200 == 0) {
             noFall.values().removeIf(until -> until <= tick);
             combat.values().removeIf(since -> tick - since > 1200);
             controls.values().removeIf(c -> tick - c.tick() > 1200);
-            ambushes.values().removeIf(a -> a.until() <= tick);
         }
     }
 
@@ -153,7 +196,9 @@ public final class PowerRuntime implements PlayerListener {
             }
         }
         recasts.remove(player);
-        ambushes.remove(player);
+        weapons.remove(player);
+        forms.remove(player);
+        prey.remove(player);
         shields.remove(player);
     }
 
@@ -260,13 +305,63 @@ public final class PowerRuntime implements PlayerListener {
         shields.remove(player, block);
     }
 
-    void ambush(UUID player, int ticks, double hearts, Consumer<LivingHandle> onHit) {
-        ambushes.put(player, new Ambush(tick + ticks, hearts, onHit));
+    // ------------------------------------------------------------------ Ziel, Waffe, Verwandlung
+
+    void remember(UUID attacker, LivingHandle target) {
+        prey.put(attacker, new Prey(target, tick + 5 * TICKS_PER_SECOND));
     }
 
-    boolean hasAmbush(UUID player) {
-        Ambush ambush = ambushes.get(player);
-        return ambush != null && ambush.until() > tick;
+    LivingHandle lastPrey(UUID attacker) {
+        Prey entry = prey.get(attacker);
+        return entry == null || entry.until() <= tick ? null : entry.target();
+    }
+
+    /** Verstärkt Nahkampftreffer, bis {@link #disarm} aufgerufen wird oder die Kraft endet. */
+    void arm(Cast cast, Weapon weapon) {
+        weapons.computeIfAbsent(cast.player.uuid(), k -> new LinkedHashMap<>()).put(cast.id, new Wielded(cast, weapon));
+        cast.onEnd(() -> disarm(cast));
+    }
+
+    void disarm(Cast cast) {
+        Map<String, Wielded> map = weapons.get(cast.player.uuid());
+        if (map != null && map.get(cast.id) != null && map.get(cast.id).cast == cast) {
+            map.remove(cast.id);
+        }
+    }
+
+    boolean isArmed(UUID player) {
+        return !weapons.getOrDefault(player, Map.of()).isEmpty();
+    }
+
+    void enterForm(Cast cast, Form form) {
+        forms.put(cast.player.uuid(), form);
+        cast.onEnd(() -> forms.remove(cast.player.uuid(), form));
+        refill.accept(cast.context.data(), cast.crystal.id());
+    }
+
+    Form formOf(UUID player) {
+        return forms.get(player);
+    }
+
+    /** @param handler füllt die Primärkraft eines Kristalls sofort wieder auf */
+    public void setRefillHandler(BiConsumer<PlayerData, String> handler) {
+        this.refill = handler;
+    }
+
+    /** HUD-Zusatz während einer Verwandlung. */
+    public String formStatus(UUID player) {
+        Form form = forms.get(player);
+        return form == null || form.ticksLeft() <= 0 ? "" : "§e§l" + form.name() + " §f" + (form.ticksLeft() + 19) / TICKS_PER_SECOND + "s";
+    }
+
+    public boolean canAirJump(UUID player) {
+        Form form = forms.get(player);
+        return form != null && form.canAirJump();
+    }
+
+    public boolean onAirJump(PlayerHandle player) {
+        Form form = forms.get(player.uuid());
+        return form != null && form.airJump();
     }
 
     void addZone(String element, WorldRef world, Vec3 center, double radius, int ticks) {
@@ -308,10 +403,15 @@ public final class PowerRuntime implements PlayerListener {
     /** Nahkampftreffer eines Spielers (nicht durch Kräfte). */
     public void onMeleeHit(PlayerHandle attacker, LivingHandle target) {
         combat.put(attacker.uuid(), tick);
-        Ambush ambush = ambushes.remove(attacker.uuid());
-        if (ambush != null && ambush.until() > tick && target.isAlive()) {
-            target.damage(attacker, ambush.hearts() * 2);
-            ambush.onHit().accept(target);
+        remember(attacker.uuid(), target);
+        for (Wielded wielded : List.copyOf(weapons.getOrDefault(attacker.uuid(), Map.of()).values())) {
+            if (tick - wielded.last < WEAPON_DELAY_TICKS || !target.isAlive()) {
+                continue;
+            }
+            wielded.last = tick;
+            wielded.hits++;
+            wielded.cast.hurt(target, wielded.weapon.bonusHearts());
+            wielded.weapon.onHit().accept(target, wielded.hits);
         }
     }
 
@@ -353,6 +453,10 @@ public final class PowerRuntime implements PlayerListener {
     public void onDeath(PlayerHandle victim, PlayerHandle killer) {
         cancelAll(victim.uuid());
         rooted.remove(victim.uuid());
+        Form form = killer == null ? null : forms.get(killer.uuid());
+        if (form != null && !killer.uuid().equals(victim.uuid())) {
+            form.onKill();
+        }
     }
 
     @Override

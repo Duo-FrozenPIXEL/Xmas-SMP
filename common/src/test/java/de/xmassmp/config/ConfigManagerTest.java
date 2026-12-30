@@ -42,7 +42,7 @@ class ConfigManagerTest {
     void abilityValuesAreMergedAndValidated() throws IOException {
         Files.writeString(dir.resolve(ConfigManager.FILE_NAME), """
                 { "abilities": {
-                    "fire.meteor": { "cooldownSeconds": 55, "radius": -3 },
+                    "fire.meteor": { "cooldownSeconds": 55, "range": -3 },
                     "wind.gust": { "enabled": false }
                 } }
                 """);
@@ -51,9 +51,9 @@ class ConfigManagerTest {
         assertTrue(result.success());
         XmasConfig cfg = manager.get();
         assertEquals(55, cfg.number("fire.meteor", "cooldownSeconds"));
-        assertEquals(4, cfg.number("fire.meteor", "radius"), "ungültig → Standard");
+        assertEquals(28, cfg.number("fire.meteor", "range"), "ungültig → Standard");
         assertTrue(result.messages().stream().anyMatch(m -> m.contains("fire.meteor")), result.messages().toString());
-        assertEquals(3, cfg.number("fire.meteor", "centerDamageHearts"), "nicht angegeben → Standard");
+        assertEquals(2.5, cfg.number("fire.meteor", "lanceDamageHearts"), "nicht angegeben → Standard");
         assertTrue(cfg.abilityEnabled("fire.meteor"));
         assertFalse(cfg.abilityEnabled("wind.gust"));
     }

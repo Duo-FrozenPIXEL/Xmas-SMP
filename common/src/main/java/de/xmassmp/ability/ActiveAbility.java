@@ -1,5 +1,7 @@
 package de.xmassmp.ability;
 
+import java.time.Duration;
+
 /** Aktiv ausgelöste Fähigkeit mit Cooldown. */
 public non-sealed interface ActiveAbility extends Ability {
 
@@ -17,6 +19,16 @@ public non-sealed interface ActiveAbility extends Ability {
      */
     default String problem(AbilityContext context) {
         return null;
+    }
+
+    /** So oft lässt sich die Kraft auslösen, bevor der Cooldown beginnt. */
+    default int charges() {
+        return 1;
+    }
+
+    /** Mindestabstand zwischen zwei Ladungen. */
+    default Duration chargeDelay() {
+        return Duration.ZERO;
     }
 
     void activate(AbilityContext context);

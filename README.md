@@ -4,7 +4,7 @@ Server-Mod/Plugin für den Xmas-SMP: fünf magische Kristalle (Feuer, Erde, Wind
 
 Spieler brauchen **keinen Client-Mod**: Der Server liefert das Ressourcenpaket aus, alle Items sind Vanilla-Items mit Custom-Model-Data.
 
-> **Stand 1.0.0 (Fabric, 1.21.11):** Kristalle mit allen 25 Kräften, Energie, Items, Repair-Totem, Events, Admin-GUI und Ressourcenpaket sind fertig. Offen sind Paper/NeoForge, neuere Minecraft-Versionen und der Christmas-Twist (siehe [`todo.md`](todo.md)).
+> **Stand 1.1.0 (Fabric, 1.21.11):** Kristalle mit allen 25 Kräften, Energie, Items, Repair-Totem, Events, Admin-GUI und Ressourcenpaket sind fertig. Offen sind Paper/NeoForge, neuere Minecraft-Versionen und der Christmas-Twist (siehe [`todo.md`](todo.md)).
 
 > **Benutzen und testen:** Die ausführliche Schritt-für-Schritt-Anleitung (Testserver aufsetzen, alle Funktionen, kompletter Testplan, automatische Tests, Fehlersuche) steht in [`ANLEITUNG.md`](ANLEITUNG.md).
 
@@ -30,7 +30,7 @@ Java 21.
 ## Spielen
 
 - Wer noch keinen Kristall hat, bekommt beim ersten Betreten einen zufälligen – auch wer später einsteigt. Er ist seelengebunden: Er lässt sich nicht droppen, einlagern oder beim Tod verlieren.
-- Jeder Kristall hat eine **Primär**- und eine **Sekundärkraft** (Tier 1) und eine **Ultimate** (Tier 2), dazu zwei Passive. `/kristall` erklärt die eigenen, die [Anleitung](ANLEITUNG.md#75-steuerung) alle 25. Ohne Client-Mod: **F** = Primär, **Schleichen + F** = Sekundär, **Schleichen + Rechtsklick** mit dem Kristall in der Haupthand = Ultimate.
+- Jeder Kristall hat eine **Primär**- und eine **Sekundärkraft** (Tier 1) und eine **Ultimate** (Tier 2), dazu zwei Passive. Die Primärkraft hat 3 Ladungen, die Sekundärkraft verstärkt die Waffe, die Ultimate ist eine Verwandlung. `/kristall` erklärt die eigenen, die [Anleitung](ANLEITUNG.md#75-steuerung) alle 25. Ohne Client-Mod: **F** = Primär, **Schleichen + F** = Sekundär, **Schleichen + Rechtsklick** mit dem Kristall in der Haupthand = Ultimate.
 - Die Actionbar zeigt alle drei Fähigkeiten (bereit ✔, Cooldown in Sekunden, gesperrt `T2`, zu wenig Energie `✦3`, zerbrochen ✖) und die Energie ✦.
 
 ### Energie

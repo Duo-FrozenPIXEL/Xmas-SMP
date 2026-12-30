@@ -48,6 +48,11 @@ public interface LivingHandle {
         return true;
     }
 
+    /** Verbleibendes Leben von 0 bis 1. */
+    default double healthFraction() {
+        return 1;
+    }
+
     void heal(double points);
 
     /** Addiert Geschwindigkeit (Blöcke pro Tick). */

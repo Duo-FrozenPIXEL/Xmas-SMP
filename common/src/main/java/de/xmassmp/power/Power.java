@@ -61,6 +61,17 @@ abstract class Power implements ActiveAbility {
         return Duration.ofMillis(Math.round(runtime.config.get().number(id, "cooldownSeconds") * 1000));
     }
 
+    /** Die Primärkraft ist eine Kombo aus mehreren Ladungen, die letzte ist der Abschluss. */
+    @Override
+    public final int charges() {
+        return slot == 1 ? Math.max(1, (int) runtime.config.get().number(id, "charges")) : 1;
+    }
+
+    @Override
+    public final Duration chargeDelay() {
+        return Duration.ofMillis(Math.round(runtime.common("chargeDelaySeconds") * 1000));
+    }
+
     @Override
     public final String problem(AbilityContext context) {
         Cast probe = new Cast(runtime, context, id);
@@ -75,6 +86,9 @@ abstract class Power implements ActiveAbility {
     @Override
     public final void activate(AbilityContext context) {
         Cast cast = runtime.begin(context, id);
+        if (slot == 1 && cast.isFinisher() && runtime.formOf(cast.player.uuid()) != null) {
+            runtime.scaleCooldown(context.data(), id, runtime.common("formPrimaryCooldownFactor"));
+        }
         if (slot == 3) {
             runtime.warnNearby(cast, PowerInfo.byId(id).name());
         }

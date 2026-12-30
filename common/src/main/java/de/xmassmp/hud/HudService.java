@@ -32,6 +32,7 @@ import java.util.function.Function;
 import java.util.function.IntUnaryOperator;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
+import java.util.function.ToIntBiFunction;
 
 /**
  * Actionbar mit den drei Fähigkeits-Icons (Primär, Sekundär, Ultimate) (Font-Zeichen aus dem Ressourcenpaket), Cooldowns und
@@ -62,6 +63,7 @@ public final class HudService implements PlayerListener {
     /** Fähigkeiten je Spieler, die beim letzten Tick noch im Cooldown waren. */
     private final Map<UUID, Set<String>> cooling = new HashMap<>();
     private BiPredicate<UUID, String> recastReady = (player, ability) -> false;
+    private ToIntBiFunction<PlayerData, ActiveAbility> chargesLeft = (data, ability) -> ability.charges();
     private long tick;
 
     public HudService(Platform platform, CrystalRegistry crystals, AbilityRegistry abilities, PlayerDataStore players,
@@ -116,6 +118,11 @@ public final class HudService implements PlayerListener {
     /** @param handler Kann die Kraft gerade ein zweites Mal ausgelöst werden? Zeigt dann {@code ↻}. */
     public void setRecastIndicator(BiPredicate<UUID, String> handler) {
         this.recastReady = handler;
+    }
+
+    /** @param counter übrige Ladungen einer Kraft; das HUD zeigt sie als {@code ●●○} */
+    public void setChargeCounter(ToIntBiFunction<PlayerData, ActiveAbility> counter) {
+        this.chargesLeft = counter;
     }
 
     /** Hängt einen Zusatz an die HUD-Zeile jedes Spielers an (leer = nichts). */
@@ -176,6 +183,11 @@ public final class HudService implements PlayerListener {
         long remaining = data.remainingCooldownMillis(ability.get().id(), now);
         if (remaining > 0) {
             return "§8" + icon + " §7" + formatSeconds(remaining);
+        }
+        int max = ability.get().charges();
+        if (max > 1) {
+            int left = chargesLeft.applyAsInt(data, ability.get());
+            return "§f" + icon + " §a" + "●".repeat(left) + "§8" + "○".repeat(Math.max(0, max - left));
         }
         return "§f" + icon + " §a✔";
     }
